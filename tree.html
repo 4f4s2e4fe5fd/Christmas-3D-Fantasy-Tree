@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#05070f">
+<title>圣诞 3D 奇幻树</title>
+<style>
+  *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{width:100%;height:100%;overflow:hidden;background:#05070f;color:#fff;
+    font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+    -webkit-user-select:none;user-select:none;overscroll-behavior:none}
+  #c{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+  #vig{position:fixed;inset:0;pointer-events:none;z-index:1;
+    background:radial-gradient(ellipse 78% 62% at 50% 44%,rgba(0,0,0,0) 40%,rgba(2,4,10,.42) 78%,rgba(2,4,10,.72) 100%)}
+  #hud{position:fixed;inset:0;pointer-events:none;
+    padding:calc(14px + env(safe-area-inset-top)) calc(14px + env(safe-area-inset-right)) calc(18px + env(safe-area-inset-bottom)) calc(14px + env(safe-area-inset-left));
+    display:flex;flex-direction:column}
+  .row{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+
+  .chip{position:relative;display:inline-flex;align-items:center;gap:7px;padding:9px 15px 9px 12px;border-radius:16px;
+    background:linear-gradient(160deg,rgba(20,34,62,.72),rgba(10,18,36,.6));
+    border:1px solid rgba(255,213,138,.34);
+    box-shadow:0 8px 24px rgba(0,0,0,.42), inset 0 1px 0 rgba(255,255,255,.14), inset 0 0 18px rgba(255,196,110,.10);
+    backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);pointer-events:auto}
+  .chip .ic{font-size:15px;filter:drop-shadow(0 0 6px rgba(120,255,170,.55))}
+  .chip .num{font-size:19px;font-weight:700;letter-spacing:.5px;
+    background:linear-gradient(180deg,#fff7de,#ffd479 60%,#f2a93b);-webkit-background-clip:text;background-clip:text;color:transparent;
+    font-variant-numeric:tabular-nums;min-width:2ch;text-align:left}
+  .chip .unit{font-size:10px;opacity:.62;letter-spacing:2px;margin-left:-2px}
+  .bar{position:absolute;left:10px;right:10px;bottom:4px;height:2px;border-radius:2px;background:rgba(255,255,255,.12);overflow:hidden}
+  .bar i{display:block;height:100%;width:0;border-radius:2px;
+    background:linear-gradient(90deg,#7ff2c0,#ffd479);box-shadow:0 0 8px rgba(255,210,120,.8);transition:width .4s ease}
+
+  .tools{display:flex;gap:8px;pointer-events:auto}
+  .icon-btn{width:40px;height:40px;border-radius:13px;border:1px solid rgba(255,255,255,.16);
+    background:linear-gradient(160deg,rgba(24,38,66,.7),rgba(10,18,36,.55));color:#e9f2ff;font-size:16px;
+    display:flex;align-items:center;justify-content:center;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);
+    box-shadow:0 6px 18px rgba(0,0,0,.35);transition:transform .15s,opacity .2s;cursor:pointer}
+  .icon-btn:active{transform:scale(.92)}
+  .icon-btn.off{opacity:.42}
+  .icon-btn.on{border-color:rgba(255,213,138,.7);box-shadow:0 0 18px rgba(255,190,90,.35),inset 0 0 12px rgba(255,190,90,.2)}
+
+  #title{position:absolute;left:0;right:0;top:20%;text-align:center;transition:opacity .9s ease;padding:0 20px}
+  #title h1{font-size:clamp(24px,7.2vw,38px);font-weight:800;letter-spacing:3px;
+    background:linear-gradient(180deg,#ffffff,#ffe9b8 45%,#f7b955);-webkit-background-clip:text;background-clip:text;color:transparent;
+    text-shadow:0 0 34px rgba(255,200,110,.35);filter:drop-shadow(0 2px 10px rgba(0,0,0,.5))}
+  #title p{margin-top:10px;font-size:12.5px;letter-spacing:1.6px;color:rgba(226,238,255,.78);text-shadow:0 2px 10px rgba(0,0,0,.6)}
+  #title.hide{opacity:0}
+
+  #hint{position:absolute;left:0;right:0;bottom:calc(26px + env(safe-area-inset-bottom));text-align:center;
+    font-size:13px;letter-spacing:2px;color:rgba(255,240,205,.9);text-shadow:0 2px 12px rgba(0,0,0,.7);
+    transition:opacity .6s;animation:breathe 2.4s ease-in-out infinite}
+  #hint.hide{opacity:0;animation:none}
+  @keyframes breathe{0%,100%{opacity:.5;transform:translateY(0)}50%{opacity:1;transform:translateY(-3px)}}
+
+  #toast{position:absolute;left:50%;bottom:calc(74px + env(safe-area-inset-bottom));transform:translate(-50%,14px);
+    padding:10px 18px;border-radius:14px;font-size:13.5px;letter-spacing:.6px;white-space:nowrap;
+    background:linear-gradient(160deg,rgba(26,42,72,.86),rgba(12,20,40,.82));
+    border:1px solid rgba(255,213,138,.4);color:#fff5df;
+    box-shadow:0 10px 30px rgba(0,0,0,.5), inset 0 0 20px rgba(255,190,90,.12);
+    opacity:0;transition:opacity .35s,transform .35s;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);max-width:88vw;overflow:hidden;text-overflow:ellipsis}
+  #toast.show{opacity:1;transform:translate(-50%,0)}
+
+  #banner{position:absolute;left:0;right:0;top:38%;text-align:center;opacity:0;transform:scale(.82);
+    transition:opacity .45s,transform .55s cubic-bezier(.18,.9,.3,1.2);padding:0 24px}
+  #banner.show{opacity:1;transform:scale(1)}
+  #banner .bt{font-size:clamp(22px,6.6vw,34px);font-weight:800;letter-spacing:3px;
+    background:linear-gradient(180deg,#fffef6,#ffe08a 55%,#ffb43d);-webkit-background-clip:text;background-clip:text;color:transparent;
+    text-shadow:0 0 40px rgba(255,190,80,.55);filter:drop-shadow(0 3px 16px rgba(0,0,0,.55))}
+  #banner .bs{margin-top:10px;font-size:12.5px;letter-spacing:2.4px;color:rgba(240,246,255,.82);text-shadow:0 2px 12px rgba(0,0,0,.65)}
+
+  /* 设置面板 */
+  #settings{position:fixed;z-index:9;left:50%;top:50%;transform:translate(-50%,-50%) scale(.94);
+    width:min(88vw,340px);padding:16px 16px 14px;border-radius:22px;
+    background:linear-gradient(165deg,rgba(24,38,66,.94),rgba(9,15,30,.95));
+    border:1px solid rgba(255,213,138,.34);
+    box-shadow:0 26px 70px rgba(0,0,0,.66), inset 0 1px 0 rgba(255,255,255,.14), inset 0 0 40px rgba(255,190,90,.06);
+    backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);
+    opacity:0;pointer-events:none;transition:opacity .28s,transform .32s cubic-bezier(.2,.9,.3,1.15);color:#eaf2ff}
+  #settings.show{opacity:1;pointer-events:auto;transform:translate(-50%,-50%) scale(1)}
+  #settings .sh{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
+  #settings .sh b{font-size:16px;letter-spacing:3px;
+    background:linear-gradient(180deg,#fff8e4,#ffd479);-webkit-background-clip:text;background-clip:text;color:transparent}
+  #settings .sh button{width:28px;height:28px;border-radius:9px;border:1px solid rgba(255,255,255,.16);
+    background:rgba(255,255,255,.07);color:#cfe0ff;font-size:15px;line-height:1;cursor:pointer}
+  .s-row{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:11px 0;font-size:13px;color:#cfdcf2}
+  .s-row>span{letter-spacing:1px;flex:0 0 74px}
+  .s-row>b{font-size:12px;color:#ffd479;font-variant-numeric:tabular-nums;flex:0 0 42px;text-align:right;font-weight:600}
+  .seg{display:flex;gap:5px;flex:1;justify-content:flex-end}
+  .seg button{flex:1;max-width:64px;padding:7px 0;border-radius:10px;font-size:12.5px;cursor:pointer;
+    border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.05);color:#c3d3ec;transition:.18s}
+  .seg button.sel{border-color:rgba(255,205,120,.85);color:#fff3d4;
+    background:linear-gradient(160deg,rgba(255,196,90,.28),rgba(255,150,40,.16));box-shadow:0 0 14px rgba(255,190,90,.28)}
+  input[type=range]{-webkit-appearance:none;appearance:none;flex:1;height:22px;background:transparent;cursor:pointer}
+  input[type=range]::-webkit-slider-runnable-track{height:4px;border-radius:3px;
+    background:linear-gradient(90deg,rgba(255,214,130,.85),rgba(120,190,255,.5))}
+  input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:16px;height:16px;margin-top:-6px;border-radius:50%;
+    background:radial-gradient(circle at 34% 30%,#fffdf4,#ffd479 60%,#e79b2c);
+    box-shadow:0 0 10px rgba(255,200,110,.8),0 2px 5px rgba(0,0,0,.5)}
+  #settings .sf{margin-top:12px;font-size:11px;line-height:1.7;color:rgba(190,208,232,.62);letter-spacing:.4px;border-top:1px dashed rgba(255,255,255,.12);padding-top:10px}
+
+  #loading{position:fixed;inset:0;background:radial-gradient(circle at 50% 42%,#132445,#05070f 70%);
+    display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;z-index:20;transition:opacity .7s}
+  #loading.hide{opacity:0;pointer-events:none}
+  #loading .lg-tree{font-size:52px;animation:spin 3.2s linear infinite;filter:drop-shadow(0 0 22px rgba(120,255,170,.5))}
+  #loading .lg-txt{font-size:12.5px;letter-spacing:3px;color:rgba(220,235,255,.7)}
+  @keyframes spin{0%{transform:rotate(-8deg) scale(1)}50%{transform:rotate(8deg) scale(1.08)}100%{transform:rotate(-8deg) scale(1)}}
+  #loading .lg-bar{width:150px;height:2px;border-radius:2px;background:rgba(255,255,255,.12);overflow:hidden}
+  #loading .lg-bar i{display:block;width:40%;height:100%;background:linear-gradient(90deg,transparent,#ffd479,transparent);animation:slide 1.1s ease-in-out infinite}
+  @keyframes slide{0%{transform:translateX(-110%)}100%{transform:translateX(360%)}}
+</style>
+</head>
+<body>
+  <canvas id="c"></canvas>
+  <div id="vig"></div>
+  <div id="hud">
+    <div class="row">
+      <div class="chip" id="counter">
+        <span class="ic">🎄</span><span class="num" id="count">0</span><span class="unit">祝福</span>
+        <span class="bar"><i id="bar"></i></span>
+      </div>
+      <div class="tools">
+        <button class="icon-btn" id="btnHome" aria-label="返回菜单" onclick="location.href='index.html'">⌂</button>
+        <button class="icon-btn" id="btnSound" aria-label="音效">🔊</button>
+        <button class="icon-btn" id="btnSettings" aria-label="设置">⚙</button>
+        <button class="icon-btn" id="btnReset" aria-label="重置视角">⟲</button>
+      </div>
+    </div>
+    <div id="title"><h1>圣诞 3D 奇幻树</h1><p>拖动环视 · 双指缩放 · 点击丢雪球砸向圣诞树</p></div>
+    <div id="toast"></div>
+    <div id="banner"><div class="bt"></div><div class="bs"></div></div>
+    <div id="hint">点击圣诞树丢个雪球 ❄</div>
+  </div>
+
+  <div id="settings">
+    <div class="sh"><b>设 置</b><button id="sClose">✕</button></div>
+    <div class="s-row"><span>画质</span>
+      <div class="seg" id="segQ"><button data-v="low">低</button><button data-v="mid">中</button><button data-v="high">高</button></div>
+    </div>
+    <div class="s-row"><span>视野 FOV</span>
+      <input type="range" id="sFov" min="40" max="80" step="1"><b id="sFovV">50°</b>
+    </div>
+    <div class="s-row"><span>灵敏度</span>
+      <input type="range" id="sSens" min="30" max="220" step="5"><b id="sSensV">1.0×</b>
+    </div>
+    <div class="s-row"><span>亮度</span>
+      <input type="range" id="sBri" min="60" max="150" step="2"><b id="sBriV">100%</b>
+    </div>
+    <div class="sf">画质影响阴影精度与雪花数量；灵敏度控制拖动旋转速度；长按树顶星星有惊喜。</div>
+  </div>
+
+  <div id="loading"><div class="lg-tree">🎄</div><div class="lg-txt">正在点亮圣诞树…</div><div class="lg-bar"><i></i></div></div>
+  <script>
+  try { if (window.AndroidHost) AndroidHost.setOrientation('portrait'); } catch (e) {}
+</script>
+<script src="three.min.js"></script>
+  <script src="game.js"></script>
+</body>
+</html>
+
+
+
+
+
+
+

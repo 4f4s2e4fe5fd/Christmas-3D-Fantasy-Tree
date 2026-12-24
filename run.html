@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#0a0000">
+<title>后室追逐 · Level !</title>
+<style>
+  *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{width:100%;height:100%;overflow:hidden;background:#080000;color:#ffe9e4;
+    font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+    -webkit-user-select:none;user-select:none;overscroll-behavior:none;touch-action:none}
+  #c{position:fixed;inset:0;width:100%;height:100%;display:block}
+
+  /* 暗角 / 危险 */
+  #vig{position:fixed;inset:0;pointer-events:none;z-index:3;
+    background:radial-gradient(ellipse 78% 70% at 50% 50%, transparent 40%, rgba(60,0,0,.55) 82%, rgba(20,0,0,.86) 100%)}
+  #danger{position:fixed;inset:0;pointer-events:none;z-index:4;opacity:0;transition:opacity .45s;
+    background:radial-gradient(ellipse 72% 62% at 50% 50%, transparent 34%, rgba(150,0,0,.42) 80%, rgba(90,0,0,.72) 100%)}
+  #danger.on{opacity:1;animation:dangerPulse 900ms ease-in-out infinite}
+  @keyframes dangerPulse{0%,100%{opacity:.7}50%{opacity:1}}
+  #white{position:fixed;inset:0;pointer-events:none;z-index:5;opacity:0;background:#fff;transition:opacity .6s}
+
+  /* HUD */
+  #hud{position:fixed;inset:0;pointer-events:none;z-index:6;
+    padding:calc(12px + env(safe-area-inset-top)) calc(14px + env(safe-area-inset-right)) calc(12px + env(safe-area-inset-bottom)) calc(14px + env(safe-area-inset-left))}
+  .chip{display:inline-flex;align-items:center;gap:8px;padding:8px 13px;border-radius:14px;
+    background:linear-gradient(160deg,rgba(46,10,10,.82),rgba(14,2,2,.78));
+    border:1px solid rgba(255,90,70,.3);
+    box-shadow:0 10px 26px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,255,255,.1);
+    backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
+  .chip .lbl{font-size:10.5px;letter-spacing:2px;color:rgba(255,180,168,.7)}
+  .chip b{font-size:18px;font-weight:800;font-variant-numeric:tabular-nums;color:#ffd8cf}
+  #distHud{position:absolute;left:calc(14px + env(safe-area-inset-left));top:calc(12px + env(safe-area-inset-top))}
+  #distBarWrap{width:170px;height:3px;border-radius:3px;background:rgba(255,255,255,.14);overflow:hidden;margin-top:6px}
+  #distBarWrap i{display:block;height:100%;width:0;background:linear-gradient(90deg,#ff5a3c,#ffb36b);
+    box-shadow:0 0 10px rgba(255,90,60,.8);transition:width .2s linear}
+
+  #stateChip{position:absolute;right:calc(14px + env(safe-area-inset-right));top:calc(12px + env(safe-area-inset-top));
+    display:flex;align-items:center;gap:9px;padding:8px 14px 8px 11px;border-radius:14px;
+    background:linear-gradient(160deg,rgba(46,10,10,.84),rgba(14,2,2,.8));
+    border:1px solid rgba(255,90,70,.28);box-shadow:0 10px 26px rgba(0,0,0,.55);
+    backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);transition:border-color .3s,box-shadow .3s}
+  #stateChip .dot{width:9px;height:9px;border-radius:50%;background:#ff6a4a;box-shadow:0 0 10px #ff6a4a}
+  #stateChip .st{font-size:13px;letter-spacing:2px;font-weight:700;color:#ffd2c6}
+  #stateChip .cd{font-size:12px;font-variant-numeric:tabular-nums;color:rgba(255,220,150,.9);min-width:4ch;text-align:right}
+  #stateChip.idle{border-color:rgba(255,190,90,.42)}
+  #stateChip.idle .dot{background:#ffbe4d;box-shadow:0 0 10px #ffbe4d}
+  #stateChip.chase{border-color:rgba(255,60,50,.85);box-shadow:0 0 26px rgba(255,50,40,.5);animation:pulseChip .9s ease-in-out infinite}
+  @keyframes pulseChip{0%,100%{box-shadow:0 0 18px rgba(255,50,40,.3)}50%{box-shadow:0 0 34px rgba(255,50,40,.66)}}
+
+  #btnHome,#btnSet{position:absolute;right:calc(14px + env(safe-area-inset-right));
+    width:42px;height:42px;border-radius:14px;pointer-events:auto;z-index:13;cursor:pointer;
+    display:flex;align-items:center;justify-content:center;font-size:19px;line-height:1;
+    border:1px solid rgba(255,120,100,.28);color:#ffd9d2;touch-action:none;
+    background:linear-gradient(160deg,rgba(46,12,12,.84),rgba(12,2,2,.8));
+    box-shadow:0 8px 20px rgba(0,0,0,.5), inset 0 1px 0 rgba(255,255,255,.08)}
+  #btnHome{top:calc(64px + env(safe-area-inset-top))}
+  #btnSet{top:calc(112px + env(safe-area-inset-top));font-size:18px}
+  #btnHome:active,#btnSet:active{transform:scale(.93)}
+
+  #runBanner{position:absolute;left:0;right:0;top:26%;text-align:center;opacity:0;transition:opacity .3s}
+  #runBanner.on{opacity:1}
+  #runBanner .t{font-size:clamp(42px,11vw,86px);font-weight:900;letter-spacing:9px;color:#ff2b16;
+    text-shadow:0 0 18px rgba(255,40,20,.85),0 0 60px rgba(255,0,0,.6);
+    animation:runPulse .55s steps(2,end) infinite}
+  #runBanner .s{margin-top:6px;font-size:13px;letter-spacing:6px;color:rgba(255,150,130,.9)}
+  @keyframes runPulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.5;transform:scale(1.04)}}
+
+  #toast{position:absolute;left:50%;top:16%;transform:translate(-50%,-8px);padding:9px 18px;border-radius:12px;
+    font-size:13px;letter-spacing:.8px;white-space:nowrap;max-width:80vw;overflow:hidden;text-overflow:ellipsis;
+    background:linear-gradient(160deg,rgba(60,12,12,.92),rgba(14,3,3,.88));border:1px solid rgba(255,140,110,.42);
+    color:#ffe6df;box-shadow:0 12px 30px rgba(0,0,0,.6);opacity:0;transition:opacity .3s,transform .3s}
+  #toast.show{opacity:1;transform:translate(-50%,0)}
+
+  #hint{position:absolute;left:0;right:calc(112px + env(safe-area-inset-right));bottom:calc(14px + env(safe-area-inset-bottom));
+    text-align:center;font-size:11.5px;letter-spacing:1.6px;color:rgba(255,190,180,.62);text-shadow:0 2px 10px #000}
+
+  /* 摇杆 */
+  #joy{position:absolute;left:calc(20px + env(safe-area-inset-left));bottom:calc(20px + env(safe-area-inset-bottom));
+    width:120px;height:120px;border-radius:50%;pointer-events:none;opacity:0;transition:opacity .2s;
+    border:1px solid rgba(255,140,120,.32);background:radial-gradient(circle,rgba(90,20,20,.3),rgba(20,4,4,.2))}
+  #joy.on{opacity:1}
+  #joyKnob{position:absolute;left:50%;top:50%;width:52px;height:52px;margin:-26px 0 0 -26px;border-radius:50%;
+    background:radial-gradient(circle at 34% 30%,rgba(255,255,255,.92),rgba(255,150,130,.62));
+    box-shadow:0 0 18px rgba(255,120,100,.5)}
+
+  /* 遮罩 */
+  .screen{position:fixed;inset:0;z-index:20;display:flex;flex-direction:column;align-items:center;justify-content:center;
+    gap:14px;padding:18px 20px;text-align:center;
+    background:radial-gradient(ellipse 120% 80% at 50% 0%, #2a0606 0%, #100202 55%, #060000 100%)}
+  .screen.hide{display:none}
+  #end,#quit{background:radial-gradient(ellipse 105% 80% at 50% 48%, rgba(26,3,3,.55) 0%,
+    rgba(8,1,1,.88) 62%, rgba(3,0,0,.95) 100%);
+    -webkit-backdrop-filter:blur(2px);backdrop-filter:blur(2px)}
+  .screen h1{font-size:clamp(23px,4.6vw,34px);font-weight:800;letter-spacing:4px;color:#ffd9cf;
+    text-shadow:0 0 30px rgba(255,60,30,.55)}
+  .screen h2{font-size:clamp(20px,4vw,28px);font-weight:800;letter-spacing:3px;color:#ffd9cf}
+  .screen p{font-size:12.5px;line-height:1.85;color:rgba(255,205,192,.76);letter-spacing:.6px;max-width:560px}
+  .screen .kbd{display:inline-block;padding:1px 7px;border-radius:5px;background:rgba(255,255,255,.1);
+    border:1px solid rgba(255,255,255,.18);font-size:11px;margin:0 2px;color:#ffe8e2}
+
+  .levels{display:flex;gap:10px;flex-wrap:wrap;justify-content:center;max-width:560px}
+  .lv{position:relative;width:230px;padding:12px 14px;border-radius:16px;cursor:pointer;text-align:left;
+    background:linear-gradient(160deg,rgba(58,10,10,.9),rgba(16,3,3,.86));
+    border:1px solid rgba(255,90,70,.3);transition:.18s}
+  .lv.sel{border-color:rgba(255,120,80,.95);box-shadow:0 0 24px rgba(255,60,30,.45)}
+  .lv .n{font-size:15px;font-weight:800;letter-spacing:1px;color:#ffdcd2}
+  .lv .d{margin-top:4px;font-size:11px;line-height:1.6;color:rgba(255,190,180,.72)}
+  .lv .b{margin-top:6px;font-size:10.5px;letter-spacing:1px;color:#ffb08f}
+
+  /* 走廊长度选择 */
+  .lenBox{width:min(92vw,560px);padding:10px 12px;border-radius:15px;
+    background:linear-gradient(160deg,rgba(48,10,10,.82),rgba(14,3,3,.8));
+    border:1px solid rgba(255,110,80,.26);box-shadow:0 10px 26px rgba(0,0,0,.45)}
+  .lenBox .lenTop{display:flex;justify-content:space-between;align-items:center;gap:10px;
+    font-size:11px;letter-spacing:2px;color:rgba(255,196,180,.82);margin-bottom:8px}
+  .lenBox .lenTop b{font-weight:600;letter-spacing:.6px;color:rgba(255,165,135,.7);text-align:right}
+  .lenBtns{display:flex;gap:8px;flex-wrap:wrap}
+  .lenBtns button{flex:1 1 0;min-width:76px;padding:8px 0;border-radius:11px;font-size:12.5px;cursor:pointer;
+    border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.05);color:#ffc9bd;transition:.18s}
+  .lenBtns button.sel{border-color:rgba(255,150,90,.95);color:#fff2e8;
+    background:linear-gradient(160deg,rgba(255,120,60,.32),rgba(220,60,20,.2));box-shadow:0 0 14px rgba(255,90,50,.32)}
+  #lenCustom{display:none;margin-top:8px;width:100%;padding:8px 12px;border-radius:11px;font-size:13px;
+    border:1px solid rgba(255,150,110,.35);background:rgba(0,0,0,.35);color:#ffe2d8;outline:none;
+    font-variant-numeric:tabular-nums}
+  #lenCustom.show{display:block}
+
+  #start{justify-content:flex-start;padding-top:max(14px,4.6vh);padding-bottom:max(14px,4.6vh);overflow-y:auto}
+
+  .btn{padding:13px 36px;border-radius:15px;font-size:15px;letter-spacing:3px;font-weight:700;cursor:pointer;
+    border:1px solid rgba(255,120,80,.55);color:#2a0705;
+    background:linear-gradient(180deg,#ffd9c4,#ff8a52 55%,#e0431c);
+    box-shadow:0 12px 30px rgba(255,80,40,.3), inset 0 1px 0 rgba(255,255,255,.6);transition:transform .15s}
+  .btn:active{transform:scale(.96)}
+  .btn.ghost{background:linear-gradient(160deg,rgba(56,12,12,.9),rgba(14,3,3,.9));color:#ffd9d2;
+    border-color:rgba(255,120,90,.35);box-shadow:0 10px 24px rgba(0,0,0,.5)}
+  .row{display:flex;gap:12px;flex-wrap:wrap;justify-content:center}
+
+  #rotate{position:fixed;inset:0;z-index:60;display:none;flex-direction:column;align-items:center;justify-content:center;gap:16px;
+    background:#080000;color:#ffd9d2;text-align:center;padding:24px}
+  #rotate.show{display:flex}
+  #rotate .ph{width:74px;height:120px;border:3px solid #ff8a6c;border-radius:14px;position:relative;
+    animation:rot 2.2s ease-in-out infinite}
+  #rotate .ph:after{content:"";position:absolute;left:50%;top:44%;width:26px;height:26px;margin:-13px;
+    border:3px solid #ff8a6c;border-radius:50%}
+  @keyframes rot{0%,30%{transform:rotate(0)}70%,100%{transform:rotate(90deg)}}
+  #rotate b{font-size:15px;letter-spacing:3px}
+  #rotate small{font-size:11.5px;color:rgba(255,190,180,.6);letter-spacing:1px}
+
+  #lockHint{position:fixed;left:50%;bottom:60px;transform:translateX(-50%) translateY(8px);z-index:15;
+    display:none;cursor:pointer;opacity:0;transition:opacity .35s,transform .35s}
+  #lockHint.show{display:block;opacity:1;transform:translateX(-50%) translateY(0)}
+  #lockHint div{padding:9px 20px;border-radius:999px;background:rgba(30,6,6,.8);
+    border:1px solid rgba(255,140,110,.38);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);
+    font-size:12.5px;letter-spacing:1.5px;color:#ffe3d8;box-shadow:0 10px 26px rgba(0,0,0,.55)}
+
+  /* 设置 */
+  #setMask{position:fixed;inset:0;z-index:28;background:rgba(4,0,0,.6);
+    -webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px);display:none;pointer-events:auto}
+  #setMask.show{display:block}
+  #settings{position:fixed;z-index:30;left:50%;top:50%;transform:translate(-50%,-50%) scale(.94);
+    width:min(88vw,340px);padding:16px 16px 14px;border-radius:22px;
+    background:linear-gradient(165deg,rgba(58,12,12,.95),rgba(14,2,2,.96));
+    border:1px solid rgba(255,150,110,.35);
+    box-shadow:0 26px 70px rgba(0,0,0,.7), inset 0 1px 0 rgba(255,255,255,.12);
+    -webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px);
+    opacity:0;pointer-events:none;transition:opacity .28s,transform .32s cubic-bezier(.2,.9,.3,1.15);color:#ffe9e2}
+  #settings.show{opacity:1;pointer-events:auto;transform:translate(-50%,-50%) scale(1)}
+  #settings .sh{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
+  #settings .sh b{font-size:16px;letter-spacing:3px;color:#ff9d6f}
+  #settings .sh button{width:28px;height:28px;border-radius:9px;border:1px solid rgba(255,255,255,.16);
+    background:rgba(255,255,255,.07);color:#ffd9d2;font-size:15px;line-height:1;cursor:pointer}
+  .s-row{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:11px 0;font-size:13px;color:#ffd9d2}
+  .s-row>span{letter-spacing:1px;flex:0 0 74px}
+  .s-row>b{font-size:12px;color:#ff9d6f;font-variant-numeric:tabular-nums;flex:0 0 46px;text-align:right;font-weight:600}
+  #settings .seg{display:flex;gap:5px;flex:1;justify-content:flex-end}
+  #settings .seg button{flex:1;max-width:64px;padding:7px 0;border-radius:10px;font-size:12.5px;cursor:pointer;
+    border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.05);color:#ffc9bd;transition:.18s}
+  #settings .seg button.sel{border-color:rgba(255,140,90,.9);color:#fff0e6;
+    background:linear-gradient(160deg,rgba(255,120,60,.3),rgba(220,60,20,.18));box-shadow:0 0 14px rgba(255,90,50,.3)}
+  input[type=range]{-webkit-appearance:none;appearance:none;flex:1;height:22px;background:transparent;cursor:pointer}
+  input[type=range]:-webkit-slider-runnable-track{height:4px}
+  input[type=range]::-webkit-slider-runnable-track{height:4px;border-radius:3px;
+    background:linear-gradient(90deg,rgba(255,130,80,.9),rgba(255,60,30,.5))}
+  input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:16px;height:16px;margin-top:-6px;border-radius:50%;
+    background:radial-gradient(circle at 34% 30%,#fff3ea,#ff9a6a 60%,#d8421c);
+    box-shadow:0 0 10px rgba(255,110,70,.8),0 2px 5px rgba(0,0,0,.5)}
+  #settings .sf{margin-top:12px;font-size:11px;line-height:1.7;color:rgba(255,190,175,.62);letter-spacing:.4px;
+    border-top:1px dashed rgba(255,255,255,.12);padding-top:10px}
+
+  @media (max-height:420px){
+    #joy{width:104px;height:104px}
+    #hint{font-size:10.5px;bottom:6px}
+  }
+  @media (max-height:460px){
+    #start{gap:9px}
+    #start h1{font-size:clamp(18px,3.4vw,24px)}
+    #start>p{font-size:11px;line-height:1.6}
+    .lv{padding:9px 11px;width:216px}
+    .lv .d{display:none}
+    .lenBox{padding:8px 10px}
+    .lenBox .lenTop{margin-bottom:6px}
+    .lenBtns button{padding:6px 0;font-size:11.5px}
+    .btn{padding:10px 26px;font-size:14px}
+  }
+</style>
+</head>
+<body>
+  <canvas id="c"></canvas>
+  <div id="vig"></div>
+  <div id="danger"></div>
+  <div id="white"></div>
+
+  <div id="hud">
+    <div id="distHud">
+      <div class="chip"><span class="lbl">剩余</span><b id="distTxt">1500</b><span class="lbl">m</span></div>
+      <div id="distBarWrap"><i id="distBar"></i></div>
+    </div>
+    <div id="stateChip" class="idle"><i class="dot"></i><span class="st" id="stateTxt">静止</span><span class="cd" id="stateCd">12s</span></div>
+    <button id="btnHome" aria-label="返回主页">⌂</button>
+    <button id="btnSet" aria-label="设置">⚙</button>
+    <div id="runBanner"><div class="t">RUN...</div><div class="s" id="runSub">12</div></div>
+    <div id="toast"></div>
+    <div id="hint">电脑 WASD 跑 · 鼠标转头　|　手机 左半屏摇杆 · 右半屏转视角</div>
+    <div id="joy"><i id="joyKnob"></i></div>
+  </div>
+
+  <div id="lockHint"><div>点击画面 · 锁定鼠标视角</div></div>
+
+  <!-- 关卡选择 -->
+  <div class="screen" id="start">
+    <h1>后 室 追 逐</h1>
+    <p style="letter-spacing:3px;color:#ff9d6f;font-size:12px">THE BACKROOMS · 选择一个关卡</p>
+    <div class="levels">
+      <div class="lv" id="lv1">
+        <div class="n">Level !</div>
+        <div class="d">一条笔直的红灯走廊，看不见尽头。地上散落着障碍，两侧全是打不开的门。</div>
+        <div class="b">1 个实体群（5 只）· <span id="lenTag">1500 m</span> · 12 秒静止</div>
+      </div>
+    </div>
+
+    <div class="lenBox">
+      <div class="lenTop"><span>走廊长度</span><b id="lenTip">越短越轻松，2000 m 约跑 6 分 40 秒</b></div>
+      <div class="lenBtns" id="lenBtns">
+        <button data-len="2000">2000 m</button>
+        <button data-len="1500">1500 m</button>
+        <button data-len="500">500 m</button>
+        <button data-len="custom">自定义</button>
+      </div>
+      <input type="number" id="lenCustom" min="200" max="4000" step="50" value="1500" inputmode="numeric">
+    </div>
+
+    <p>
+      你<b style="color:#ff8a6a">只有 12 秒</b>，之后它们会从背后涌过来。<br>
+      你跑 <b style="color:#ff8a6a">5.00 m/s</b>，它们 <b style="color:#ff8a6a">4.90 m/s</b> —— 它们穿墙、穿门、穿障碍，你不行。<br>
+      走廊 <b id="lenTxt">1500</b> m，尽头是刺眼的白光。
+    </p>
+    <div class="row">
+      <button class="btn" id="btnStart">开 跑</button>
+      <button class="btn ghost" id="btnBack">返回追逐战</button>
+    </div>
+  </div>
+
+  <!-- 结算 -->
+  <div class="screen hide" id="end">
+    <h2 id="endTitle">你被抓住了</h2>
+    <p id="endDesc"></p>
+    <div class="row">
+      <button class="btn" id="btnRetry">再 跑 一 次</button>
+      <button class="btn ghost" id="btnMenu">返 回 追 逐 战</button>
+    </div>
+  </div>
+
+  <!-- 回主页确认 -->
+  <div class="screen hide" id="quit">
+    <h2>回主页？</h2>
+    <p>这一局会直接结束，跑出去的距离不会保存。</p>
+    <div class="row">
+      <button class="btn" id="btnQuitYes">回主页</button>
+      <button class="btn ghost" id="btnQuitNo">继续跑</button>
+    </div>
+  </div>
+
+  <div id="setMask"></div>
+  <div id="settings">
+    <div class="sh"><b>设 置</b><button id="sClose">✕</button></div>
+    <div class="s-row"><span>画质</span>
+      <div class="seg" id="segQ"><button data-v="low">低</button><button data-v="mid">中</button><button data-v="high">高</button></div>
+    </div>
+    <div class="s-row"><span>视野 FOV</span>
+      <input type="range" id="sFov" min="55" max="95" step="1"><b id="sFovV">78°</b>
+    </div>
+    <div class="s-row"><span>灵敏度</span>
+      <input type="range" id="sSens" min="30" max="220" step="5"><b id="sSensV">1.00×</b>
+    </div>
+    <div class="s-row"><span>亮度</span>
+      <input type="range" id="sBri" min="60" max="150" step="2"><b id="sBriV">100%</b>
+    </div>
+    <div class="sf">和其它模式共用一份设置 · 画质影响像素比与雾浓度，打开面板时游戏暂停。</div>
+  </div>
+
+  <div id="rotate">
+    <div class="ph"></div>
+    <b>把手机横过来</b>
+    <small>这个模式是横屏的，转一下就好</small>
+  </div>
+
+<script>
+try { if (window.AndroidHost) AndroidHost.setOrientation('landscape'); } catch (e) {}
+</script>
+<script src="three.min.js"></script>
+<script src="run.js?v=3001"></script>
+</body>
+</html>
+
+
+
+
+

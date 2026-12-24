@@ -141,10 +141,48 @@
   }
   function sfxBoom() { tone(120, 0.5, 'sawtooth', 0.06, 0, 40); tone(70, 0.7, 'sine', 0.07); }
   function sfxSnowHit() {
+    if (playSfxFile('sfx_snowball.mp3', 0.95)) return;
     tone(210, 0.16, 'triangle', 0.1, 0, 90);
     tone(430, 0.09, 'sine', 0.05, 0.01);
   }
+  var sfxFiles = {};
+  function playSfxFile(src, vol) {
+    if (!S.sound) return false;
+    try {
+      var a = sfxFiles[src];
+      if (!a) { a = new Audio(src); a.preload = 'auto'; sfxFiles[src] = a; }
+      try { a.currentTime = 0; } catch (e) {}
+      a.volume = vol === undefined ? 0.95 : vol;
+      var p = a.play();
+      if (p && p.catch) p.catch(function () {});
+      return true;
+    } catch (e) { return false; }
+  }
   function sfxSnowSoft() { tone(300, 0.12, 'sine', 0.05, 0, 140); }
+
+  /* ---------------- 背景音乐（开场.mp3） ---------------- */
+  var bgmAudio = null, bgmDuck = 1, bgmWant = false;
+  function bgmStart() {
+    bgmWant = true;
+    if (!S.sound) return;
+    try {
+      if (!bgmAudio) {
+        bgmAudio = new Audio('sfx_intro.mp3');
+        bgmAudio.loop = true;
+        bgmAudio.preload = 'auto';
+        bgmAudio.volume = 0.45 * bgmDuck;
+      }
+      if (bgmAudio.paused) {
+        var p = bgmAudio.play();
+        if (p && p.catch) p.catch(function () {});
+      }
+    } catch (e) {}
+  }
+  function bgmPause() { if (bgmAudio) { try { bgmAudio.pause(); } catch (e) {} } }
+  function bgmVoice(v) {
+    bgmDuck = v;
+    if (bgmAudio) { try { bgmAudio.volume = 0.45 * bgmDuck; } catch (e) {} }
+  }
 
   // 铃儿响叮当（完整 8 小节，约 10 秒）
   var NOTE = { C4: 261.63, D4: 293.66, E4: 329.63, F4: 349.23, G4: 392.00, A4: 440.00, B4: 493.88,
@@ -164,6 +202,8 @@
     ['G4', .5], ['G4', .5], ['F4', .5], ['D4', .5], ['C4', 2]
   ];
   function playJingle() {
+    bgmVoice(0.3);
+    setTimeout(function () { bgmVoice(1); }, 10600);
     var beat = 0.19, t = 0;
     for (var i = 0; i < JINGLE.length; i++) {
       var f = NOTE[JINGLE[i][0]], d = JINGLE[i][1] * beat;
@@ -2282,7 +2322,7 @@
       S.sound = !S.sound;
       bs.classList.toggle('off', !S.sound);
       bs.textContent = S.sound ? '🔊' : '🔇';
-      if (S.sound) sfxChime();
+      if (S.sound) { sfxChime(); bgmStart(); } else { bgmPause(); }
     });
 
     counterEl.addEventListener('pointerdown', function () {
@@ -2500,6 +2540,10 @@
   setTimeout(function () { orbit.tRadius = 18.5; }, 300);
 
   function boot() {
+    // 背景音乐：首次交互后开始循环，之后一直挂着
+    window.addEventListener('pointerdown', bgmStart, { passive: true });
+    window.addEventListener('keydown', bgmStart);
+    window.addEventListener('touchstart', bgmStart, { passive: true });
     setTimeout(function () {
       try { init(); }
       catch (err) {
@@ -2507,6 +2551,7 @@
         if (t) t.textContent = '此设备不支持 WebGL，无法运行 3D 场景';
         if (window.console) console.error(err);
       }
+      bgmStart();
     }, 30);
   }
   if (document.readyState === 'complete' || document.readyState === 'interactive') boot();
