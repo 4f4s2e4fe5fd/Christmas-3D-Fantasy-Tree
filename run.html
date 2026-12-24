@@ -7,6 +7,9 @@
 <title>后室追逐 · Level !</title>
 <style>
   *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  /* 去掉 Android WebView 点按后留下的方形焦点框 */
+  button:focus,button:focus-visible,input:focus,select:focus,textarea:focus{outline:none}
+  button::-moz-focus-inner{border:0}
   html,body{width:100%;height:100%;overflow:hidden;background:#080000;color:#ffe9e4;
     font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
     -webkit-user-select:none;user-select:none;overscroll-behavior:none;touch-action:none}
@@ -160,7 +163,7 @@
     -webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px);display:none;pointer-events:auto}
   #setMask.show{display:block}
   #settings{position:fixed;z-index:30;left:50%;top:50%;transform:translate(-50%,-50%) scale(.94);
-    width:min(88vw,340px);padding:16px 16px 14px;border-radius:22px;
+    width:min(88vw,340px);padding:16px 16px 14px;border-radius:22px;max-height:88vh;overflow:auto;
     background:linear-gradient(165deg,rgba(58,12,12,.95),rgba(14,2,2,.96));
     border:1px solid rgba(255,150,110,.35);
     box-shadow:0 26px 70px rgba(0,0,0,.7), inset 0 1px 0 rgba(255,255,255,.12);
@@ -241,7 +244,7 @@
     </div>
 
     <div class="lenBox">
-      <div class="lenTop"><span>走廊长度</span><b id="lenTip">越短越轻松，2000 m 约跑 6 分 40 秒</b></div>
+      <div class="lenTop"><span>走廊长度</span><b id="lenTip">越短越轻松，2000 m 约跑 4 分 10 秒</b></div>
       <div class="lenBtns" id="lenBtns">
         <button data-len="2000">2000 m</button>
         <button data-len="1500">1500 m</button>
@@ -253,7 +256,7 @@
 
     <p>
       你<b style="color:#ff8a6a">只有 12 秒</b>，之后它们会从背后涌过来。<br>
-      你跑 <b style="color:#ff8a6a">5.00 m/s</b>，它们 <b style="color:#ff8a6a">4.90 m/s</b> —— 它们穿墙、穿门、穿障碍，你不行。<br>
+      你跑 <b style="color:#ff8a6a">8.00 m/s</b>，它们 <b style="color:#ff8a6a">7.84 m/s</b> —— 它们穿墙、穿门、穿障碍，你不行。<br>
       走廊 <b id="lenTxt">1500</b> m，尽头是刺眼的白光。
     </p>
     <div class="row">
@@ -288,6 +291,9 @@
     <div class="s-row"><span>画质</span>
       <div class="seg" id="segQ"><button data-v="low">低</button><button data-v="mid">中</button><button data-v="high">高</button></div>
     </div>
+    <div class="s-row"><span>分辨率</span>
+      <div class="seg" id="segRes"><button data-v="low">流畅</button><button data-v="mid">标准</button><button data-v="high">清晰</button></div>
+    </div>
     <div class="s-row"><span>视野 FOV</span>
       <input type="range" id="sFov" min="55" max="95" step="1"><b id="sFovV">78°</b>
     </div>
@@ -297,7 +303,14 @@
     <div class="s-row"><span>亮度</span>
       <input type="range" id="sBri" min="60" max="150" step="2"><b id="sBriV">100%</b>
     </div>
-    <div class="sf">和其它模式共用一份设置 · 画质影响像素比与雾浓度，打开面板时游戏暂停。</div>
+    <div class="s-row"><span>动态模糊</span>
+      <div class="seg" id="segBlur"><button data-v="1">开</button><button data-v="0">关</button></div>
+    </div>
+    <div class="s-row"><span>模糊强度</span>
+      <input type="range" id="sBlur" min="0" max="100" step="5"><b id="sBlurV">45%</b>
+    </div>
+    <div class="sf">和其它模式共用一份设置 · 分辨率管清晰度/流畅度，画质管雾与抗锯齿，打开面板时游戏暂停。</div>
+    <div class="sf" id="gfxInfo"></div>
   </div>
 
   <div id="rotate">
@@ -310,7 +323,7 @@
 try { if (window.AndroidHost) AndroidHost.setOrientation('landscape'); } catch (e) {}
 </script>
 <script src="three.min.js"></script>
-<script src="run.js?v=3001"></script>
+<script src="run.js?v=3301"></script>
 </body>
 </html>
 

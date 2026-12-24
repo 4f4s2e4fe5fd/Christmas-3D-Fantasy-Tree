@@ -7,6 +7,9 @@
 <title>圣诞 3D 奇幻树</title>
 <style>
   *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  /* 去掉 Android WebView 点按后留下的方形焦点框 */
+  button:focus,button:focus-visible,input:focus,select:focus,textarea:focus{outline:none}
+  button::-moz-focus-inner{border:0}
   html,body{width:100%;height:100%;overflow:hidden;background:#05070f;color:#fff;
     font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
     -webkit-user-select:none;user-select:none;overscroll-behavior:none}

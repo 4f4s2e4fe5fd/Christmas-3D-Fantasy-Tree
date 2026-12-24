@@ -7,6 +7,9 @@
 <title>追逐战 · 迷失森林</title>
 <style>
   *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  /* 去掉 Android WebView 点按后留下的方形焦点框 */
+  button:focus,button:focus-visible,input:focus,select:focus,textarea:focus{outline:none}
+  button::-moz-focus-inner{border:0}
   html,body{width:100%;height:100%;overflow:hidden;background:#04070d;color:#eaf2ff;
     font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
     -webkit-user-select:none;user-select:none;overscroll-behavior:none;touch-action:none}
@@ -266,7 +269,7 @@
     </div>
     <p id="modeTip" style="display:none;font-size:11.5px;color:#ffb08f;letter-spacing:.4px">
       Level ! 是一条永远不会结束的红灯走廊：两侧的门全都打不开，地上全是障碍，尽头是刺眼的白光。<br>
-      玩家 <b>5.00 m/s</b> · 5 只实体 <b>4.90 m/s</b>（穿墙、穿门、穿障碍，你只能绕）· 走廊长度在关卡页可选 <b>500 / 1500 / 2000 m</b> 或自定义 · 开局静止 <b>12 秒</b>然后 RUN。
+      玩家 <b>8.00 m/s</b> · 5 只实体 <b>7.84 m/s</b>（穿墙、穿门、穿障碍，你只能绕）· 走廊长度在关卡页可选 <b>500 / 1500 / 2000 m</b> 或自定义 · 开局静止 <b>12 秒</b>然后 RUN。
     </p>
     <div class="pick" id="pickBox"><span>礼盒数量</span>
       <div class="seg" id="pickN">
@@ -292,6 +295,9 @@
     <div class="s-row"><span>画质</span>
       <div class="seg" id="segQ"><button data-v="low">低</button><button data-v="mid">中</button><button data-v="high">高</button></div>
     </div>
+    <div class="s-row"><span>分辨率</span>
+      <div class="seg" id="segRes"><button data-v="low">流畅</button><button data-v="mid">标准</button><button data-v="high">清晰</button></div>
+    </div>
     <div class="s-row"><span>视野 FOV</span>
       <input type="range" id="sFov" min="40" max="80" step="1"><b id="sFovV">68°</b>
     </div>
@@ -301,7 +307,7 @@
     <div class="s-row"><span>亮度</span>
       <input type="range" id="sBri" min="60" max="150" step="2"><b id="sBriV">100%</b>
     </div>
-    <div class="sf">和圣诞树模式共用一份设置 · 画质影响阴影精度、雾浓度；树木数量与雪量在下一局生效。</div>
+    <div class="sf">和圣诞树模式共用一份设置 · 分辨率管清晰度/流畅度，画质管阴影精度与雾浓度；树木数量与雪量在下一局生效。</div>
   </div>
 
   <!-- 结束 -->
@@ -330,7 +336,7 @@
   </div>
 
   <script src="three.min.js"></script>
-  <script src="chase.js?v=2810"></script>
+  <script src="chase.js?v=3201"></script>
 </body>
 </html>
 

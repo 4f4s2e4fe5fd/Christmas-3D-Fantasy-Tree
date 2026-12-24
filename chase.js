@@ -23,6 +23,7 @@
   if (typeof SET.fov !== 'number') SET.fov = 68;
   if (typeof SET.sens !== 'number') SET.sens = 1;
   if (typeof SET.bright !== 'number') SET.bright = 1;
+  if (SET.res !== 'low' && SET.res !== 'mid' && SET.res !== 'high') SET.res = 'high';
   var sun = null;
 
   /* ---------- 设置：应用 / 保存 ---------- */
@@ -34,8 +35,7 @@
     SENS = SET.sens;
     q = QP[SET.quality] || QP.mid;
     if (renderer) {
-      renderer.setPixelRatio(Math.min(q.pr, window.devicePixelRatio || 1));
-      renderer.setSize(window.innerWidth, window.innerHeight, false);
+      applySize();
       renderer.toneMappingExposure = 1.02 * BRIGHT;
       renderer.shadowMap.enabled = q.shadow > 0;
     }
@@ -396,9 +396,7 @@
 
   /* ================= 世界 ================= */
   function initThree() {
-    renderer = new THREE.WebGLRenderer({ canvas: $('c'), antialias: q.pr <= 1.5, powerPreference: 'high-performance' });
-    renderer.setPixelRatio(Math.min(q.pr, window.devicePixelRatio || 1));
-    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer = new THREE.WebGLRenderer({ canvas: $('c'), antialias: !isTouch && q.pr <= 1.5, powerPreference: 'high-performance' });
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.02 * BRIGHT;
@@ -486,13 +484,37 @@
     scene.add(giftGroup);
 
     window.addEventListener('resize', onResize);
+    window.addEventListener('orientationchange', function () {
+      setTimeout(onResize, 120);
+      setTimeout(onResize, 320);
+      setTimeout(onResize, 760);
+    });
+    applySize();
+  }
+
+  var MAX_BUF = 1920;
+  var RES_CAP = { low: 1100, mid: 1500, high: 2400 };
+  function resCap() { var c = RES_CAP[SET.res] || RES_CAP.high; return isTouch ? Math.min(c, MAX_BUF) : c; }
+  function applySize() {
+    if (!renderer) return;
+    var w = window.innerWidth, h = window.innerHeight;
+    var r = Math.min(q.pr, window.devicePixelRatio || 1);
+    var cap = resCap();
+    if (w * r > cap) r = cap / w;
+    if (h * r > cap) r = Math.min(r, cap / h);
+    r = Math.max(0.55, r);
+    renderer.setPixelRatio(r);
+    renderer.setSize(w, h, false);
+    if (camera) { camera.aspect = w / h; camera.updateProjectionMatrix(); }
+    var cv = $('c');
+    if (cv) { cv.style.width = w + 'px'; cv.style.height = h + 'px'; }
+    renderer.setViewport(0, 0, w, h);
+    renderer.setScissorTest(false);
   }
 
   function onResize() {
     if (!renderer) return;
-    renderer.setSize(window.innerWidth, window.innerHeight);
-    camera.aspect = window.innerWidth / window.innerHeight;
-    camera.updateProjectionMatrix();
+    applySize();
     checkRotate();
   }
 
@@ -1662,6 +1684,7 @@
     var panel = $('settings'), mask = $('setMask');
     var segQ = $('segQ'), fov = $('sFov'), sens = $('sSens'), bri = $('sBri');
     var fovV = $('sFovV'), sensV = $('sSensV'), briV = $('sBriV');
+    var segR = $('segRes');
     var LV = { low: '低', mid: '中', high: '高' };
     function sync() {
       var bs = segQ.querySelectorAll('button');
@@ -1669,6 +1692,10 @@
       fov.value = SET.fov; fovV.textContent = SET.fov + '°';
       sens.value = Math.round(SET.sens * 100); sensV.textContent = SET.sens.toFixed(2) + '×';
       bri.value = Math.round(SET.bright * 100); briV.textContent = Math.round(SET.bright * 100) + '%';
+      if (segR) {
+        var rs = segR.querySelectorAll('button');
+        for (var k = 0; k < rs.length; k++) rs[k].classList.toggle('sel', rs[k].getAttribute('data-v') === SET.res);
+      }
     }
     function open() { sync(); G.uiPause = true; panel.classList.add('show'); mask.classList.add('show'); }
     function close() { G.uiPause = false; panel.classList.remove('show'); mask.classList.remove('show'); }
@@ -1680,6 +1707,13 @@
     if (panel) panel.addEventListener('pointerdown', function (e) { e.stopPropagation(); });
     if (mask) mask.addEventListener('pointerdown', function (e) { e.stopPropagation(); });
 
+    if (segR) segR.addEventListener('click', function (e) {
+      var v = e.target && e.target.getAttribute && e.target.getAttribute('data-v');
+      if (!v) return;
+      SET.res = v; saveSet(); applySize(); sync();
+      var RN = { low: '流畅', mid: '标准', high: '清晰' };
+      toast('分辨率已切到「' + (RN[v] || v) + '」');
+    });
     segQ.addEventListener('click', function (e) {
       var v = e.target && e.target.getAttribute && e.target.getAttribute('data-v');
       if (!v) return;

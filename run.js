@@ -9,16 +9,19 @@
   var KEY = 'xmas3d.set';
   function loadSet() { try { return JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch (e) { return {}; } }
   var SET = loadSet();
-  if (!SET.quality) SET.quality = 'mid';
+  if (!SET.quality) SET.quality = isTouch ? 'low' : 'mid';
   if (typeof SET.fov !== 'number') SET.fov = 78;
   if (typeof SET.sens !== 'number') SET.sens = 1;
   if (typeof SET.bright !== 'number') SET.bright = 1;
+  if (SET.res !== 'low' && SET.res !== 'mid' && SET.res !== 'high') SET.res = 'high';
+  if (typeof SET.blurAmt !== 'number') SET.blurAmt = 0.45;
+  SET.blurAmt = Math.min(1, Math.max(0, SET.blurAmt));
   SET.fov = Math.min(95, Math.max(55, SET.fov));
   var SENS = SET.sens, BRIGHT = SET.bright;
   var QP = {
-    low:  { pr: 1.0, fog: 0.042, lamps: 1 },
-    mid:  { pr: 1.4, fog: 0.030, lamps: 1 },
-    high: { pr: 1.8, fog: 0.024, lamps: 1 }
+    low:  { pr: 1.0, fog: 0.046, lamps: 1 },
+    mid:  { pr: 1.3, fog: 0.030, lamps: 1 },
+    high: { pr: 1.6, fog: 0.024, lamps: 1 }
   };
   var q = QP[SET.quality] || QP.mid;
   function saveSet() { try { localStorage.setItem(KEY, JSON.stringify(SET)); } catch (e) {} }
@@ -29,8 +32,9 @@
   var Z0 = -78, Z1 = LEN + 26;
   var HALF_W = 2.5;          // 半宽
   var WALL_H = 3.1;
-  var P_SPD = 5.00;
-  var E_SPD = 4.90;
+  var SPD_K = 1.60;             // 速度/距离比例放大：整体跑得更快，灯和障碍扑面更猛
+  var P_SPD = 5.00 * SPD_K;     // 8.00 m/s
+  var E_SPD = 4.90 * SPD_K;     // 7.84 m/s
   var E_R = 0.5;
   var P_R = 0.42;
   var CATCH = 0.95;
@@ -57,6 +61,9 @@
 
   /* ================= 状态 ================= */
   var G = { running: false, over: false, win: false, t: 0, phase: 'idle', uiPause: false, white: 0, slowT: 0, dip: 0 };
+  var PERF = { t0: 0, n: 0, step: 0 };
+  var BLUR = { on: SET.blur !== false, amt: SET.blurAmt, mix: 0 };
+  var postRT = null, postScene = null, postCam = null, postMat = null;
   var P = { x: 0, z: 0, yaw: 0, pitch: 0, bobT: 0, moving: 0 };
   var renderer, scene, camera, clock;
   var world = null;
@@ -164,11 +171,72 @@
     return t;
   }
 
+  /* ================= 动态模糊（径向拖影，只画一层最便宜的） ================= */
+  function initPost() {
+    postScene = new THREE.Scene();
+    postCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+    postMat = new THREE.ShaderMaterial({
+      uniforms: { tD: { value: null }, power: { value: 0 } },
+      vertexShader: [
+        'varying vec2 vUv;',
+        'void main(){ vUv = uv; gl_Position = vec4(position, 1.0); }'
+      ].join('\n'),
+      fragmentShader: [
+        'precision highp float;',
+        'uniform sampler2D tD;',
+        'uniform float power;',
+        'varying vec2 vUv;',
+        'void main(){',
+        '  vec2 d = vUv - vec2(0.5);',
+        '  float s = power * length(d) * 1.9;',
+        '  vec3 acc = vec3(0.0);',
+        '  for (int i = 0; i < 6; i++) {',
+        '    float f = float(i) / 5.0;',
+        '    acc += texture2D(tD, clamp(vUv - d * f * s, 0.002, 0.998)).rgb;',
+        '  }',
+        '  gl_FragColor = vec4(acc / 6.0, 1.0);',
+        '}'
+      ].join('\n'),
+      depthTest: false, depthWrite: false
+    });
+    postScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), postMat));
+    setupPostSize();
+  }
+
+  function setupPostSize() {
+    if (!renderer) return;
+    var pr = renderer.getPixelRatio();
+    var rw = Math.max(64, Math.round(window.innerWidth * pr * 0.9));
+    var rh = Math.max(64, Math.round(window.innerHeight * pr * 0.9));
+    if (!postRT) {
+      postRT = new THREE.WebGLRenderTarget(rw, rh, {
+        minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: true, stencilBuffer: false
+      });
+      postRT.texture.colorSpace = THREE.SRGBColorSpace;
+    } else if (postRT.width !== rw || postRT.height !== rh) {
+      postRT.setSize(rw, rh);
+    }
+  }
+
+  function renderFrame() {
+    if (!renderer) return;
+    var use = BLUR.on && postRT && postMat && BLUR.mix > 0.008;
+    if (!use) {
+      renderer.setRenderTarget(null);
+      renderer.render(scene, camera);
+      return;
+    }
+    renderer.setRenderTarget(postRT);
+    renderer.render(scene, camera);
+    postMat.uniforms.tD.value = postRT.texture;
+    postMat.uniforms.power.value = BLUR.amt * BLUR.mix * 0.115;
+    renderer.setRenderTarget(null);
+    renderer.render(postScene, postCam);
+  }
+
   function initThree() {
     geoInit();
-    renderer = new THREE.WebGLRenderer({ canvas: $('c'), antialias: q.pr <= 1.4, powerPreference: 'high-performance' });
-    renderer.setPixelRatio(Math.min(q.pr, window.devicePixelRatio || 1));
-    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer = new THREE.WebGLRenderer({ canvas: $('c'), antialias: !isTouch && q.pr <= 1.4, powerPreference: 'high-performance' });
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.34 * BRIGHT;
@@ -181,6 +249,8 @@
     camera.rotation.order = 'YXZ';
 
     clock = new THREE.Clock();
+    applySize();
+    initPost();
 
     TEX_FLOOR = noiseTex('#2a1a18', '#140a08', '#4a2a24', 'rgba(0,0,0,.5)');
     TEX_WALL = noiseTex('#3a1614', '#1a0806', '#6a2a22', 'rgba(20,0,0,.55)');
@@ -201,7 +271,7 @@
     lampLight = new THREE.PointLight(0xff4526, 5.6, 46, 1.45);
     lampLight.position.set(0, 2.5, 4);
     scene.add(lampLight);
-    aheadLight = new THREE.PointLight(0xff2412, 2.3, 34, 2);
+    aheadLight = new THREE.PointLight(0xff3a24, 3.2, 38, 1.45);
     aheadLight.position.set(0, 2.4, 12);
     scene.add(aheadLight);
   }
@@ -394,7 +464,8 @@
     pim.renderOrder = 3;
     world.add(pim);
 
-    // 灯下的空气光柱（一层半透明的红雾，从上往下变淡）
+    // 灯下的空气光柱（一层半透明的红雾，从上往下变淡）——低画质不画，省填充率
+    if (SET.quality !== 'low') {
     var shGeo = new THREE.PlaneGeometry(1, 1);
     var shMat = new THREE.MeshBasicMaterial({
       map: TEX_SHAFT, color: 0xff5a30, transparent: true, opacity: 0.1,
@@ -415,6 +486,7 @@
     LAMPS.shaft = shIM;
     shIM.renderOrder = 4;
     world.add(shIM);
+    }
 
     // 墙上的红色竖向灯带（参考图里那种一条条红光）
     var vn = (Math.ceil((Z1 - Z0) / 5.5) + 2) * 2;
@@ -1211,7 +1283,7 @@
     if (len > 0.06) {
       f /= len; r /= len;
       var mag = Math.min(1, len);
-      spd = (G.slowT > 0 ? 4.90 : P_SPD) * mag;
+      spd = (G.slowT > 0 ? E_SPD : P_SPD) * mag;
       var fx = Math.sin(P.yaw), fz = Math.cos(P.yaw);
       var rx = -Math.cos(P.yaw), rz = Math.sin(P.yaw);
       P.x += (fx * f + rx * r) * spd * dt;
@@ -1333,6 +1405,20 @@
   function loop() {
     requestAnimationFrame(loop);
     var dt = Math.min(clock.getDelta(), 0.05);
+    // 帧率看门狗：连手机都跑不动时自动降一点分辨率，避免一卡就整屏画坏
+    PERF.n++;
+    if (!PERF.t0) PERF.t0 = Date.now();
+    else if (Date.now() - PERF.t0 > 1600 && PERF.n > 12) {
+      var fpsNow = PERF.n * 1000 / (Date.now() - PERF.t0);
+      if (fpsNow < 27 && PERF.step < 2) {
+        PERF.step++;
+        RS = PERF.step === 1 ? 0.78 : 0.6;
+        applySize();
+        if (BLUR.on && BLUR.mix > 0.3 && BLUR.amt > 0.2) BLUR.amt = Math.round(BLUR.amt * 7) / 10;
+        if (PERF.step === 1) toast('设备有点吃力，已自动降一点分辨率');
+      }
+      PERF.t0 = Date.now(); PERF.n = 0;
+    }
     if (G.running && !G.uiPause) {
       G.t += dt;
       if (G.phase === 'idle' && G.t >= IDLE) {
@@ -1365,16 +1451,19 @@
     aheadLight.position.set(P.x + Math.sin(P.yaw) * 8, 2.3, P.z + Math.cos(P.yaw) * 8);
     var nearF = Math.min(1, Math.max(0, P.z / LEN));
     lampLight.intensity = 5.6 + 1.0 * nearF - (LAMPS.dipT > 0 ? 2.0 : 0);
-    renderer.render(scene, camera);
+    var bTgt = (BLUR.on && G.running && !G.over && P.moving > 0.4) ? 1 : 0;
+    BLUR.mix += (bTgt - BLUR.mix) * Math.min(1, dt * 7);
+    renderFrame();
   }
 
   /* ================= 设置面板 ================= */
   function applySet() {
     q = QP[SET.quality] || QP.mid;
     SENS = SET.sens; BRIGHT = SET.bright;
+    BLUR.on = SET.blur !== false;
+    if (typeof SET.blurAmt === 'number') BLUR.amt = SET.blurAmt;
     if (renderer) {
-      renderer.setPixelRatio(Math.min(q.pr, window.devicePixelRatio || 1));
-      renderer.setSize(window.innerWidth, window.innerHeight, false);
+      applySize();
       renderer.toneMappingExposure = 1.34 * BRIGHT;
     }
     if (camera) { camera.fov = SET.fov; camera.updateProjectionMatrix(); }
@@ -1385,6 +1474,8 @@
     var panel = $('settings'), mask = $('setMask');
     var segQ = $('segQ'), fov = $('sFov'), sens = $('sSens'), bri = $('sBri');
     var fovV = $('sFovV'), sensV = $('sSensV'), briV = $('sBriV');
+    var segB = $('segBlur'), blurS = $('sBlur'), blurV = $('sBlurV');
+    var segR = $('segRes');
     var LV = { low: '低', mid: '中', high: '高' };
     function sync() {
       var bs = segQ.querySelectorAll('button');
@@ -1392,6 +1483,17 @@
       fov.value = SET.fov; fovV.textContent = SET.fov + '°';
       sens.value = Math.round(SET.sens * 100); sensV.textContent = SET.sens.toFixed(2) + '×';
       bri.value = Math.round(SET.bright * 100); briV.textContent = Math.round(SET.bright * 100) + '%';
+      if (segR) {
+        var rs = segR.querySelectorAll('button');
+        for (var k = 0; k < rs.length; k++) rs[k].classList.toggle('sel', rs[k].getAttribute('data-v') === SET.res);
+      }
+      if (segB && blurS && blurV) {
+        var bb = segB.querySelectorAll('button');
+        for (var j = 0; j < bb.length; j++) bb[j].classList.toggle('sel', bb[j].getAttribute('data-v') === (BLUR.on ? '1' : '0'));
+        blurS.value = Math.round(BLUR.amt * 100); blurV.textContent = Math.round(BLUR.amt * 100) + '%';
+        blurS.disabled = !BLUR.on;
+        blurS.style.opacity = BLUR.on ? '1' : '.45';
+      }
     }
     function open() {
       sync(); G.uiPause = true;
@@ -1426,6 +1528,23 @@
       SET.bright = parseInt(bri.value, 10) / 100; briV.textContent = Math.round(SET.bright * 100) + '%';
       saveSet(); BRIGHT = SET.bright;
       if (renderer) renderer.toneMappingExposure = 1.34 * BRIGHT;
+    });
+    if (segB) segB.addEventListener('click', function (e) {
+      var v = e.target && e.target.getAttribute && e.target.getAttribute('data-v');
+      if (!v) return;
+      BLUR.on = v === '1'; SET.blur = BLUR.on; saveSet(); sync();
+      toast(BLUR.on ? '动态模糊已开' : '动态模糊已关');
+    });
+    if (segR) segR.addEventListener('click', function (e) {
+      var v = e.target && e.target.getAttribute && e.target.getAttribute('data-v');
+      if (!v) return;
+      SET.res = v; RS = 1; PERF.step = 0; saveSet(); applySize(); sync();
+      var NAME = { low: '流畅', mid: '标准', high: '清晰' };
+      toast('分辨率已切到「' + (NAME[v] || v) + '」');
+    });
+    if (blurS) blurS.addEventListener('input', function () {
+      BLUR.amt = parseInt(blurS.value, 10) / 100; SET.blurAmt = BLUR.amt;
+      blurV.textContent = Math.round(BLUR.amt * 100) + '%'; saveSet();
     });
   }
 
@@ -1533,11 +1652,37 @@
     } catch (e) {}
   }
 
+  /* ================= 画布尺寸（弱机型防画坏） ================= */
+  var MAX_BUF = 1920;   // 手机端绘制缓冲最长边上限，超 2048 的机型会只画左半边
+  var RS = 1;           // 自适应降采样系数
+  var RES_CAP = { low: 1100, mid: 1500, high: 2400 };   // 分辨率档位（绘制缓冲最长边，单位像素）
+  function resCap() { var c = RES_CAP[SET.res] || RES_CAP.high; return isTouch ? Math.min(c, MAX_BUF) : c; }
+  function bufRatio() {
+    var w = window.innerWidth, h = window.innerHeight;
+    var r = Math.min(q.pr * RS, window.devicePixelRatio || 1);
+    var cap = resCap();
+    if (w * r > cap) r = cap / w;
+    if (h * r > cap) r = Math.min(r, cap / h);
+    return Math.max(0.55, r);
+  }
+  function applySize() {
+    if (!renderer) return;
+    var w = window.innerWidth, h = window.innerHeight;
+    renderer.setPixelRatio(bufRatio());
+    renderer.setSize(w, h, false);
+    if (camera) { camera.aspect = w / h; camera.updateProjectionMatrix(); }
+    var cv = $('c');
+    if (cv) { cv.style.width = w + 'px'; cv.style.height = h + 'px'; }
+    renderer.setViewport(0, 0, w, h);
+    renderer.setScissorTest(false);
+    setupPostSize();
+    var gi = gfxInfo;
+    if (gi) gi.textContent = '渲染 ' + Math.round(w * renderer.getPixelRatio()) + '×' + Math.round(h * renderer.getPixelRatio()) + ' · 采样 ' + renderer.getPixelRatio().toFixed(2) + ' · 屏幕 ' + w + '×' + h;
+  }
+
   function onResize() {
     if (!renderer) return;
-    renderer.setSize(window.innerWidth, window.innerHeight, false);
-    camera.aspect = window.innerWidth / window.innerHeight;
-    camera.updateProjectionMatrix();
+    applySize();
     checkRotate();
   }
 
@@ -1564,7 +1709,11 @@
     $('stateChip').className = 'idle';
     checkRotate();
     window.addEventListener('resize', onResize);
-    window.addEventListener('orientationchange', function () { setTimeout(onResize, 220); });
+    window.addEventListener('orientationchange', function () {
+      setTimeout(onResize, 120);
+      setTimeout(onResize, 320);
+      setTimeout(onResize, 760);
+    });
 
     camera.position.set(0, 1.62, -4);
     camera.rotation.set(0, Math.PI, 0);
