@@ -14,9 +14,10 @@
   var BRIGHT = SET.bright || 1;
   var SENS = SET.sens || 1;
   var QP = {
-    low: { pr: 1.0, shadow: 0, trees: 70, snow: 250, fog: 0.0300, gifts: true },
-    mid: { pr: 1.5, shadow: 1024, trees: 108, snow: 470, fog: 0.0245, gifts: true },
-    high: { pr: 2.0, shadow: 2048, trees: 152, snow: 740, fog: 0.0210, gifts: true }
+    low: { pr: 1.0, shadow: 0, trees: 82, snow: 260, fog: 0.0290, bloom: 0.0, gifts: true, rocks: 0 },
+    mid: { pr: 1.5, shadow: 1024, trees: 124, snow: 500, fog: 0.0235, bloom: 0.55, gifts: true, rocks: 40 },
+    high: { pr: 2.1, shadow: 2048, trees: 176, snow: 820, fog: 0.0195, bloom: 1.0, gifts: true, rocks: 90 },
+    ultra: { pr: 2.3, shadow: 4096, trees: 210, snow: 1000, fog: 0.0175, bloom: 1.3, gifts: true, rocks: 130 }
   };
   var q = QP[SET.quality] || QP.mid;
   if (!QP[SET.quality]) SET.quality = 'mid';
@@ -458,9 +459,9 @@
     scene.add(moonDisc);
 
     // 月光
-    var hemi = new THREE.HemisphereLight(0x9cc2ff, 0x08111e, 0.6);
+    var hemi = new THREE.HemisphereLight(0x9cc2ff, 0x0a1524, 0.92);
     scene.add(hemi);
-    var dir = new THREE.DirectionalLight(0xfff4e0, 1.45);
+    var dir = new THREE.DirectionalLight(0xfff4e6, 1.85);
     dir.position.set(28, 42, 18);
     if (q.shadow) {
       dir.castShadow = true;
@@ -471,9 +472,10 @@
       dir.shadow.bias = -0.0016;
     }
     scene.add(dir);
-    sun = dir;    var front = new THREE.DirectionalLight(0x7fa8d8, 0.32);
+    sun = dir;    var front = new THREE.DirectionalLight(0x86b3e6, 0.55);
     front.position.set(-20, 14, -26);
     scene.add(front);
+    if (q.pr > 1.2) buildEnv();
 
     buildGround();
     buildWall();
@@ -490,14 +492,17 @@
       setTimeout(onResize, 760);
     });
     applySize();
+    initPost();
   }
 
   var MAX_BUF = 1920;
-  var RES_CAP = { low: 1100, mid: 1500, high: 2400 };
+  var RES_CAP = { low: 1300, mid: 1700, high: 2400 };
   function resCap() { var c = RES_CAP[SET.res] || RES_CAP.high; return isTouch ? Math.min(c, MAX_BUF) : c; }
   function applySize() {
     if (!renderer) return;
-    var w = window.innerWidth, h = window.innerHeight;
+    var cvNow = $('c');
+    var w = Math.max(2, Math.round(cvNow.clientWidth || window.innerWidth));
+    var h = Math.max(2, Math.round(cvNow.clientHeight || window.innerHeight));
     var r = Math.min(q.pr, window.devicePixelRatio || 1);
     var cap = resCap();
     if (w * r > cap) r = cap / w;
@@ -506,10 +511,9 @@
     renderer.setPixelRatio(r);
     renderer.setSize(w, h, false);
     if (camera) { camera.aspect = w / h; camera.updateProjectionMatrix(); }
-    var cv = $('c');
-    if (cv) { cv.style.width = w + 'px'; cv.style.height = h + 'px'; }
     renderer.setViewport(0, 0, w, h);
     renderer.setScissorTest(false);
+    setupPostSize();
   }
 
   function onResize() {
@@ -518,42 +522,231 @@
     checkRotate();
   }
 
+  /* ================= 后处理：泛光 + 暗角 + 颗粒 + 轻微饱和 ================= */
+  var PP = { s: null, cam: null, mB: null, mBl: null, mC: null, rt: null, b1: null, b2: null, k: 0, t: 0 };
+  function initPost() {
+    PP.s = new THREE.Scene();
+    PP.cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+    var vs = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position,1.0); }';
+    PP.mB = new THREE.ShaderMaterial({
+      uniforms: { tD: { value: null }, th: { value: 0.66 } },
+      vertexShader: vs,
+      fragmentShader: [
+        'precision highp float;',
+        'uniform sampler2D tD; uniform float th;',
+        'varying vec2 vUv;',
+        'void main(){',
+        '  vec3 c = texture2D(tD, vUv).rgb;',
+        '  float l = max(max(c.r,c.g),c.b);',
+        '  gl_FragColor = vec4(c * smoothstep(th, th + 0.3, l), 1.0);',
+        '}'
+      ].join('\n'),
+      depthTest: false, depthWrite: false
+    });
+    PP.mBl = new THREE.ShaderMaterial({
+      uniforms: { tD: { value: null }, dir: { value: new THREE.Vector2(1, 0) }, rad: { value: 1.2 } },
+      vertexShader: vs,
+      fragmentShader: [
+        'precision highp float;',
+        'uniform sampler2D tD; uniform vec2 dir; uniform float rad;',
+        'varying vec2 vUv;',
+        'void main(){',
+        '  vec2 o = dir * rad;',
+        '  vec3 c = texture2D(tD, vUv).rgb * 0.227027;',
+        '  c += texture2D(tD, vUv + o * 1.3846).rgb * 0.316216;',
+        '  c += texture2D(tD, vUv - o * 1.3846).rgb * 0.316216;',
+        '  c += texture2D(tD, vUv + o * 3.2308).rgb * 0.070270;',
+        '  c += texture2D(tD, vUv - o * 3.2308).rgb * 0.070270;',
+        '  gl_FragColor = vec4(c, 1.0);',
+        '}'
+      ].join('\n'),
+      depthTest: false, depthWrite: false
+    });
+    PP.mC = new THREE.ShaderMaterial({
+      uniforms: {
+        tD: { value: null }, tB: { value: null },
+        bloom: { value: 0 }, vign: { value: 0.4 }, grain: { value: 0.012 },
+        gain: { value: 1.0 }, time: { value: 0 }, sat: { value: 1.06 }
+      },
+      vertexShader: vs,
+      fragmentShader: [
+        'precision highp float;',
+        'uniform sampler2D tD; uniform sampler2D tB;',
+        'uniform float bloom, vign, grain, gain, time, sat;',
+        'varying vec2 vUv;',
+        'void main(){',
+        '  vec3 col = texture2D(tD, vUv).rgb * gain;',
+        '  col += texture2D(tB, vUv).rgb * bloom;',
+        '  float l = dot(col, vec3(0.299, 0.587, 0.114));',
+        '  col = mix(vec3(l), col, sat);',
+        '  vec2 d = vUv - vec2(0.5);',
+        '  float rr = length(d) * 1.5;',
+        '  float v = 1.0 - smoothstep(0.42, 1.14, rr);',
+        '  col *= mix(1.0, 0.42 + 0.58 * v, vign);',
+        '  float g = fract(sin(dot(vUv * 1024.0 + time, vec2(12.9898, 78.233))) * 43758.5453);',
+        '  col += (g - 0.5) * grain * (0.3 + 0.9 * max(max(col.r, col.g), col.b));',
+        '  gl_FragColor = vec4(max(col, vec3(0.0)), 1.0);',
+        '}'
+      ].join('\n'),
+      depthTest: false, depthWrite: false
+    });
+    PP.mesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), PP.mC);
+    PP.s.add(PP.mesh);
+    setupPostSize();
+  }
+  function setupPostSize() {
+    if (!renderer || !PP.s) return;
+    var dbs = renderer.getDrawingBufferSize(new THREE.Vector2());
+    var w = Math.max(64, Math.round(dbs.x));
+    var h = Math.max(64, Math.round(dbs.y));
+    var bw = Math.max(32, Math.round(w * 0.5)), bh = Math.max(32, Math.round(h * 0.5));
+    if (!PP.rt) {
+      PP.rt = new THREE.WebGLRenderTarget(w, h, { minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: true, stencilBuffer: false });
+      PP.rt.texture.colorSpace = THREE.SRGBColorSpace;
+      PP.b1 = new THREE.WebGLRenderTarget(bw, bh, { minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false, stencilBuffer: false });
+      PP.b2 = new THREE.WebGLRenderTarget(bw, bh, { minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false, stencilBuffer: false });
+      PP.b1.texture.colorSpace = THREE.SRGBColorSpace;
+      PP.b2.texture.colorSpace = THREE.SRGBColorSpace;
+    } else {
+      if (PP.rt.width !== w || PP.rt.height !== h) PP.rt.setSize(w, h);
+      if (PP.b1.width !== bw || PP.b1.height !== bh) { PP.b1.setSize(bw, bh); PP.b2.setSize(bw, bh); }
+    }
+  }
+  function ppPass(mat, dst) {
+    PP.mesh.material = mat;
+    renderer.setRenderTarget(dst);
+    renderer.render(PP.s, PP.cam);
+  }
+  function renderFrame() {
+    if (!renderer) return;
+    PP.k = (q.bloom || 0);
+    if (PP.k < 0.02 || !PP.rt) { renderer.setRenderTarget(null); renderer.render(scene, camera); return; }
+    renderer.setRenderTarget(PP.rt);
+    renderer.clear();
+    renderer.render(scene, camera);
+    PP.mB.uniforms.tD.value = PP.rt.texture;
+    ppPass(PP.mB, PP.b1);
+    for (var it = 0; it < 2; it++) {
+      PP.mBl.uniforms.tD.value = PP.b1.texture;
+      PP.mBl.uniforms.dir.value.set(1, 0);
+      ppPass(PP.mBl, PP.b2);
+      PP.mBl.uniforms.tD.value = PP.b2.texture;
+      PP.mBl.uniforms.dir.value.set(0, 1);
+      ppPass(PP.mBl, PP.b1);
+    }
+    PP.mC.uniforms.tD.value = PP.rt.texture;
+    PP.mC.uniforms.tB.value = PP.b1.texture;
+    PP.mC.uniforms.bloom.value = PP.k * 0.32;
+    PP.mC.uniforms.vign.value = 0.42;
+    PP.mC.uniforms.gain.value = 1.5;
+    PP.mC.uniforms.time.value = (PP.t += 0.017) % 100;
+    PP.mesh.material = PP.mC;
+    renderer.setRenderTarget(null);
+    renderer.setViewport(0, 0, renderer.domElement.width, renderer.domElement.height);
+    renderer.render(PP.s, PP.cam);
+  }
+
+  /* 环境反射贴图：夜空 + 月亮 + 雪地反光的等距柱状图 */
+  function buildEnv() {
+    try {
+      var w = 512, h = 256, cv = document.createElement('canvas');
+      cv.width = w; cv.height = h;
+      var ctx = cv.getContext('2d');
+      var g = ctx.createLinearGradient(0, 0, 0, h);
+      g.addColorStop(0, '#01040c');
+      g.addColorStop(0.42, '#0a1c34');
+      g.addColorStop(0.56, '#1b3a5c');
+      g.addColorStop(0.62, '#233f52');
+      g.addColorStop(1, '#0c1622');
+      ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+      // 月晕
+      var mx = w * 0.63, my = h * 0.24;
+      var mg = ctx.createRadialGradient(mx, my, 0, mx, my, 90);
+      mg.addColorStop(0, 'rgba(255,255,255,.95)');
+      mg.addColorStop(0.25, 'rgba(190,215,255,.45)');
+      mg.addColorStop(1, 'rgba(120,150,200,0)');
+      ctx.fillStyle = mg;
+      ctx.beginPath(); ctx.arc(mx, my, 90, 0, Math.PI * 2); ctx.fill();
+      // 雪地亮带
+      var sg = ctx.createLinearGradient(0, h * 0.6, 0, h);
+      sg.addColorStop(0, 'rgba(150,185,225,.18)');
+      sg.addColorStop(1, 'rgba(190,215,240,.34)');
+      ctx.fillStyle = sg; ctx.fillRect(0, h * 0.6, w, h * 0.4);
+      var tex = new THREE.CanvasTexture(cv);
+      tex.mapping = THREE.EquirectangularReflectionMapping;
+      if (THREE.SRGBColorSpace) tex.colorSpace = THREE.SRGBColorSpace;
+      var pm = new THREE.PMREMGenerator(renderer);
+      pm.compileEquirectangularShader();
+      var env = pm.fromEquirectangular(tex).texture;
+      scene.environment = env;
+      try { scene.environmentIntensity = 0.5; } catch (e) {}
+      tex.dispose();
+      pm.dispose();
+    } catch (e) {}
+  }
+
   function snowGroundTex() {
-    var s = 256, cv = document.createElement('canvas');
+    var s = 512, cv = document.createElement('canvas');
     cv.width = cv.height = s;
     var ctx = cv.getContext('2d');
-    ctx.fillStyle = '#ffffff';
+    ctx.fillStyle = '#f2f7ff';
     ctx.fillRect(0, 0, s, s);
-    var img = ctx.getImageData(0, 0, s, s), d = img.data;
-    for (var i = 0; i < d.length; i += 4) {
-      var v = 232 + Math.random() * 23;
-      d[i] = v; d[i + 1] = v; d[i + 2] = Math.min(255, v + 3); d[i + 3] = 255;
+    // 细雪颗粒
+    for (var i = 0; i < 12000; i++) {
+      var v = Math.random();
+      ctx.fillStyle = v > 0.5 ? 'rgba(255,255,255,.9)' : 'rgba(178,200,230,.55)';
+      ctx.globalAlpha = 0.05 + Math.random() * 0.35;
+      var w = 1 + Math.random() * 2.2;
+      ctx.fillRect(Math.random() * s, Math.random() * s, w, w);
     }
-    ctx.putImageData(img, 0, 0);
-    for (var k = 0; k < 80; k++) {
-      var x = Math.random() * s, y = Math.random() * s, r = 6 + Math.random() * 44;
-      var g = ctx.createRadialGradient(x, y, 0, x, y, r);
-      var a = 0.04 + Math.random() * 0.07;
-      g.addColorStop(0, 'rgba(176,204,236,' + a.toFixed(3) + ')');
-      g.addColorStop(1, 'rgba(176,204,236,0)');
-      ctx.fillStyle = g;
-      ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fill();
+    ctx.globalAlpha = 1;
+    // 风吹出的横向雪纹
+    for (var k = 0; k < 60; k++) {
+      var x0 = Math.random() * s, y0 = Math.random() * s, len = rnd(40, 200);
+      var g2 = ctx.createLinearGradient(x0, y0, x0 + len, y0 + rnd(-6, 6));
+      g2.addColorStop(0, 'rgba(255,255,255,0)');
+      g2.addColorStop(0.5, 'rgba(255,255,255,' + rnd(0.12, 0.4).toFixed(3) + ')');
+      g2.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.strokeStyle = g2; ctx.lineWidth = rnd(1, 4);
+      ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x0 + len, y0 + rnd(-6, 6)); ctx.stroke();
+      var g3 = ctx.createLinearGradient(x0, y0 + 6, x0 + len, y0 + 6);
+      g3.addColorStop(0, 'rgba(150,178,214,0)');
+      g3.addColorStop(0.5, 'rgba(150,178,214,' + rnd(0.05, 0.14).toFixed(3) + ')');
+      g3.addColorStop(1, 'rgba(150,178,214,0)');
+      ctx.strokeStyle = g3; ctx.lineWidth = rnd(1, 3);
+      ctx.beginPath(); ctx.moveTo(x0, y0 + 6); ctx.lineTo(x0 + len, y0 + 6 + rnd(-6, 6)); ctx.stroke();
+    }
+    // 凹处的冷色阴影
+    for (var b = 0; b < 70; b++) {
+      var bx = Math.random() * s, by = Math.random() * s, br = rnd(10, 70);
+      var rg = ctx.createRadialGradient(bx, by, 0, bx, by, br);
+      rg.addColorStop(0, 'rgba(176,204,236,' + rnd(0.04, 0.12).toFixed(3) + ')');
+      rg.addColorStop(1, 'rgba(176,204,236,0)');
+      ctx.fillStyle = rg;
+      ctx.beginPath(); ctx.arc(bx, by, br, 0, TAU); ctx.fill();
+    }
+    // 冰晶闪点
+    for (var c2 = 0; c2 < 900; c2++) {
+      var cx2 = Math.random() * s, cy2 = Math.random() * s;
+      var sz = rnd(0.6, 1.8);
+      ctx.fillStyle = 'rgba(255,255,255,' + rnd(0.5, 1).toFixed(2) + ')';
+      ctx.beginPath(); ctx.arc(cx2, cy2, sz, 0, TAU); ctx.fill();
     }
     var tx = new THREE.CanvasTexture(cv);
     tx.wrapS = tx.wrapT = THREE.RepeatWrapping;
-    tx.repeat.set(16, 16);
+    tx.repeat.set(38, 38);
     tx.anisotropy = 4;
     if (THREE.SRGBColorSpace) tx.colorSpace = THREE.SRGBColorSpace;
     return tx;
   }
 
   function buildGround() {
-    var seg = q.pr <= 1.5 ? 100 : 140;
+    var seg = q.pr <= 1.5 ? 130 : (q.pr >= 2.2 ? 200 : 170);
     var geo = new THREE.PlaneGeometry(170, 170, seg, seg);
     geo.rotateX(-Math.PI / 2);
     var pos = geo.attributes.position;
     var col = new Float32Array(pos.count * 3);
-    var cSnow = new THREE.Color(0xc2d7ef), cShade = new THREE.Color(0x6b88ad), tmp = new THREE.Color();
+    var cSnow = new THREE.Color(0xdbeafd), cShade = new THREE.Color(0x86a4c9), tmp = new THREE.Color();
     for (var i = 0; i < pos.count; i++) {
       var x = pos.getX(i), z = pos.getZ(i);
       var h = gh(x, z);
@@ -568,8 +761,8 @@
     geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
     geo.computeVertexNormals();
     var mat = new THREE.MeshStandardMaterial({
-      vertexColors: true, roughness: 0.94, metalness: 0.01,
-      map: snowGroundTex(), bumpMap: snowGroundTex(), bumpScale: 0.035
+      vertexColors: true, roughness: 0.86, metalness: 0.03,
+      map: snowGroundTex(), bumpMap: snowGroundTex(), bumpScale: 0.16, envMapIntensity: 0.7
     });
     var m = new THREE.Mesh(geo, mat);
     m.receiveShadow = !!q.shadow;
@@ -612,6 +805,70 @@
     var pts = new THREE.Points(pg, pm);
     pts.frustumCulled = false;
     scene.add(pts);
+
+    /* 林间小道具：石头 / 倒木 / 树桩 / 枯枝（只做视觉，不参与碰撞） */
+    var RC = q.rocks || 0;
+    if (RC > 0) {
+      var rockOne = new THREE.IcosahedronGeometry(1, 1);
+      var rockMat = new THREE.MeshStandardMaterial({ color: 0x9aabbf, roughness: 0.9, metalness: 0.05, flatShading: true, emissive: 0x18283c, emissiveIntensity: 0.5 });
+      var rockIM = new THREE.InstancedMesh(rockOne, rockMat, RC);
+      var capGeo = new THREE.SphereGeometry(1, 10, 7, 0, TAU, 0, Math.PI * 0.5);
+      var capMat = new THREE.MeshStandardMaterial({ color: 0xeaf2ff, roughness: 0.86, metalness: 0.03, flatShading: true, emissive: 0x21374f, emissiveIntensity: 0.3 });
+      var capIM = new THREE.InstancedMesh(capGeo, capMat, RC);
+      var ro = new THREE.Object3D(), ro2 = new THREE.Object3D();
+      for (var ri = 0; ri < RC; ri++) {
+        var ra = rnd(0, TAU), rr4 = rnd(11, WORLD_R - 4);
+        var rx = Math.cos(ra) * rr4, rz = Math.sin(ra) * rr4;
+        var rs = rnd(0.28, 1.05);
+        ro.position.set(rx, gh(rx, rz) + rs * 0.32, rz);
+        ro.rotation.set(rnd(-0.3, 0.3), rnd(0, TAU), rnd(-0.3, 0.3));
+        ro.scale.set(rs * rnd(0.9, 1.5), rs * rnd(0.55, 0.9), rs * rnd(0.9, 1.4));
+        ro.updateMatrix();
+        rockIM.setMatrixAt(ri, ro.matrix);
+        // 石头上的雪帽
+        ro2.position.set(rx, gh(rx, rz) + rs * 0.6, rz);
+        ro2.rotation.set(0, rnd(0, TAU), 0);
+        ro2.scale.set(rs * 1.05, rs * 0.4, rs * 1.0);
+        ro2.updateMatrix();
+        capIM.setMatrixAt(ri, ro2.matrix);
+      }
+      rockIM.instanceMatrix.needsUpdate = true;
+      capIM.instanceMatrix.needsUpdate = true;
+      rockIM.frustumCulled = false; capIM.frustumCulled = false;
+      scene.add(rockIM); scene.add(capIM);
+
+      // 倒木 + 树桩
+      var logGeo = new THREE.CylinderGeometry(0.22, 0.3, 3.2, 12, 1);
+      var logMat = new THREE.MeshStandardMaterial({ color: 0x4a3524, roughness: 0.95, metalness: 0.02, flatShading: true, emissive: 0x120b06, emissiveIntensity: 0.35 });
+      var LOGN = Math.max(8, Math.round(RC * 0.45));
+      var logIM = new THREE.InstancedMesh(logGeo, logMat, LOGN);
+      var lo = new THREE.Object3D();
+      for (var li = 0; li < LOGN; li++) {
+        var la = rnd(0, TAU), lr = rnd(12, WORLD_R - 6);
+        var lx = Math.cos(la) * lr, lz = Math.sin(la) * lr;
+        lo.position.set(lx, gh(lx, lz) + 0.22, lz);
+        lo.rotation.set(Math.PI / 2 + rnd(-0.15, 0.15), rnd(0, TAU), rnd(-0.1, 0.1));
+        lo.updateMatrix();
+        logIM.setMatrixAt(li, lo.matrix);
+      }
+      logIM.instanceMatrix.needsUpdate = true; logIM.frustumCulled = false;
+      scene.add(logIM);
+
+      var stumpGeo = new THREE.CylinderGeometry(0.34, 0.42, 0.55, 12, 1);
+      var SN2 = Math.max(6, Math.round(RC * 0.4));
+      var stumpIM = new THREE.InstancedMesh(stumpGeo, logMat, SN2);
+      var so = new THREE.Object3D();
+      for (var si3 = 0; si3 < SN2; si3++) {
+        var sa = rnd(0, TAU), sr = rnd(12, WORLD_R - 5);
+        var sx = Math.cos(sa) * sr, sz2 = Math.sin(sa) * sr;
+        so.position.set(sx, gh(sx, sz2) + 0.24, sz2);
+        so.rotation.set(rnd(-0.06, 0.06), rnd(0, TAU), rnd(-0.06, 0.06));
+        so.updateMatrix();
+        stumpIM.setMatrixAt(si3, so.matrix);
+      }
+      stumpIM.instanceMatrix.needsUpdate = true; stumpIM.frustumCulled = false;
+      scene.add(stumpIM);
+    }
   }
 
   function buildWall() {
@@ -625,10 +882,10 @@
     m.position.y = 4.5;
     scene.add(m);
     // 墙脚一圈密集松树，遮住墙
-    var N = 90;
-    var coneGeo = new THREE.ConeGeometry(1, 1.8, 7);
-    var matT = new THREE.MeshStandardMaterial({ color: 0x173f2c, roughness: 0.95, flatShading: true });
-    var im = new THREE.InstancedMesh(coneGeo, matT, N * 3);
+    var N = 110;
+    var coneGeo = new THREE.ConeGeometry(1, 1.8, 11, 2);
+    var matT = new THREE.MeshStandardMaterial({ color: 0x1b4a33, roughness: 0.95, flatShading: true, emissive: 0x05150e, emissiveIntensity: 0.5 });
+    var im = new THREE.InstancedMesh(coneGeo, matT, N * 4);
     var d = new THREE.Object3D(), k = 0;
     for (var i = 0; i < N; i++) {
       var a = (i / N) * TAU + rnd(-0.03, 0.03);
@@ -636,11 +893,11 @@
       var x = Math.cos(a) * r, z = Math.sin(a) * r;
       var y = gh(x, z);
       var sc = rnd(1.6, 3.4);
-      for (var t = 0; t < 3; t++) {
-        d.position.set(x, y + (0.6 + t * 1.0) * sc, z);
+      for (var t = 0; t < 4; t++) {
+        d.position.set(x, y + (0.55 + t * 0.95) * sc, z);
         d.rotation.set(0, rnd(0, TAU), 0);
-        var rr = sc * (1.5 - t * 0.3);
-        d.scale.set(rr, sc * 1.05, rr);
+        var rr = sc * (1.55 - t * 0.28);
+        d.scale.set(rr, sc * 1.02, rr);
         d.updateMatrix();
         im.setMatrixAt(k++, d.matrix);
       }
@@ -649,23 +906,68 @@
     scene.add(im);
   }
 
+  function barkTex() {
+    var s = 256, cv = document.createElement('canvas');
+    cv.width = cv.height = s;
+    var ctx = cv.getContext('2d');
+    ctx.fillStyle = '#6a4a30'; ctx.fillRect(0, 0, s, s);
+    for (var i = 0; i < 160; i++) {
+      var x = Math.random() * s, w = rnd(1, 5), h = rnd(28, 200);
+      ctx.strokeStyle = Math.random() > 0.5 ? 'rgba(38,24,14,' + rnd(0.25, 0.7).toFixed(2) + ')' : 'rgba(140,110,78,' + rnd(0.15, 0.4).toFixed(2) + ')';
+      ctx.lineWidth = w;
+      ctx.beginPath();
+      ctx.moveTo(x, Math.random() * s);
+      ctx.lineTo(x + rnd(-4, 4), (Math.random() * s) + h);
+      ctx.stroke();
+    }
+    for (var k = 0; k < 40; k++) {
+      ctx.fillStyle = 'rgba(24,14,8,' + rnd(0.15, 0.45).toFixed(2) + ')';
+      ctx.beginPath(); ctx.arc(Math.random() * s, Math.random() * s, rnd(1, 4), 0, TAU); ctx.fill();
+    }
+    var tx = new THREE.CanvasTexture(cv);
+    tx.wrapS = tx.wrapT = THREE.RepeatWrapping;
+    tx.repeat.set(2, 1);
+    if (THREE.SRGBColorSpace) tx.colorSpace = THREE.SRGBColorSpace;
+    return tx;
+  }
+  function pineTex() {
+    var s = 256, cv = document.createElement('canvas');
+    cv.width = cv.height = s;
+    var ctx = cv.getContext('2d');
+    ctx.fillStyle = '#f0fff4'; ctx.fillRect(0, 0, s, s);
+    for (var i = 0; i < 2600; i++) {
+      var x = Math.random() * s, y = Math.random() * s;
+      var l = rnd(3, 9), a = rnd(-1.1, 1.1) + Math.PI / 2;
+      ctx.strokeStyle = Math.random() > 0.45 ? 'rgba(150,210,175,.5)' : 'rgba(90,150,110,.55)';
+      ctx.lineWidth = rnd(0.6, 1.6);
+      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l); ctx.stroke();
+    }
+    var tx = new THREE.CanvasTexture(cv);
+    tx.wrapS = tx.wrapT = THREE.RepeatWrapping;
+    tx.repeat.set(2, 3);
+    if (THREE.SRGBColorSpace) tx.colorSpace = THREE.SRGBColorSpace;
+    return tx;
+  }
+
   function buildForest() {
-    var N = q.trees, TIERS = 4;
-    var trunkGeo = new THREE.CylinderGeometry(0.13, 0.30, 2.9, 7);
-    var coneGeo = new THREE.ConeGeometry(1, 1.55, 8);
-    var matTrunk = new THREE.MeshStandardMaterial({ color: 0x3a2718, roughness: 0.96, flatShading: true });
-    var matPine = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.92, flatShading: true,
-      emissive: 0x061a11, emissiveIntensity: 0.8 });
-    var matSnow = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, flatShading: true,
-      emissive: 0x24405e, emissiveIntensity: 0.22 });
+    var N = q.trees, TIERS = 5;
+    var trunkGeo = new THREE.CylinderGeometry(0.11, 0.32, 3.2, 12, 2);
+    var coneGeo = new THREE.ConeGeometry(1, 1.55, q.pr >= 2 ? 26 : 18, 6);
+    var matTrunk = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, flatShading: true,
+      emissive: 0x120a06, emissiveIntensity: 0.35, map: barkTex(), bumpMap: barkTex(), bumpScale: 0.03 });
+    var matPine = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.84, flatShading: false,
+      emissive: 0x061a11, emissiveIntensity: 0.8, envMapIntensity: 0.4, map: pineTex() });
+    var matSnow = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, flatShading: false,
+      emissive: 0x24405e, emissiveIntensity: 0.22, envMapIntensity: 0.5 });
 
     var trunkIM = new THREE.InstancedMesh(trunkGeo, matTrunk, N);
     var coneIM = new THREE.InstancedMesh(coneGeo, matPine, N * TIERS);
-    var snowIM = new THREE.InstancedMesh(coneGeo, matSnow, N * (TIERS - 1));
+    var snowIM = new THREE.InstancedMesh(coneGeo, matSnow, N * TIERS);
+    var cap2IM = new THREE.InstancedMesh(coneGeo, matSnow, N * TIERS);
     if (q.shadow) { coneIM.castShadow = true; trunkIM.castShadow = true; }
 
     var d = new THREE.Object3D();
-    var ci = 0, si = 0, ti = 0;
+    var ci = 0, si = 0, si2 = 0, ti = 0;
     var cGreen = new THREE.Color(), cSnow = new THREE.Color();
     trees = [];
     var guard = 0;
@@ -701,26 +1003,35 @@
         coneIM.setMatrixAt(ci, d.matrix);
         coneIM.setColorAt(ci, cGreen);
         ci++;
-        if (t2 < TIERS - 1) {
-          cSnow.setHSL(0.58, 0.2, 0.84 + rnd(0, 0.08));
-          d.position.y += 0.19 * sc;
-          d.scale.set(rr * 0.46, sc * 0.62, rr * 0.46);
-          d.updateMatrix();
-          snowIM.setMatrixAt(si, d.matrix);
-          snowIM.setColorAt(si, cSnow);
-          si++;
-        }
+        // 枝梢边缘那圈薄雪：贴着层枝底缘外沿，薄薄一圈白边
+        cSnow.setHSL(0.58, 0.14, 0.87 + rnd(0, 0.06));
+        d.position.set(x, y + (1.95 + t2 * 0.74) * sc - 0.94 * sc, z);
+        d.rotation.set(0, t2 * 0.8 + 0.35, 0);
+        d.scale.set(rr * rnd(0.96, 1.06), sc * 0.3, rr * rnd(0.96, 1.06));
+        d.updateMatrix();
+        snowIM.setMatrixAt(si, d.matrix);
+        snowIM.setColorAt(si, cSnow);
+        si++;
+        // 枝上积雪帽：露在下一层外面的白尖
+        d.position.set(x, y + (1.95 + t2 * 0.74) * sc + 0.52 * sc, z);
+        d.scale.set(rr * 0.5, sc * 0.5, rr * 0.5);
+        d.updateMatrix();
+        cap2IM.setMatrixAt(si, d.matrix);
+        cap2IM.setColorAt(si, cSnow);
+        si2++;
       }
       trees.push({ x: x, z: z, r: 0.86 * sc, h: (1.95 + (TIERS - 1) * 0.74) * sc, sc: sc });
     }
-    trunkIM.count = ti; coneIM.count = ci; snowIM.count = si;
+    trunkIM.count = ti; coneIM.count = ci; snowIM.count = si; cap2IM.count = si2;
     trunkIM.instanceMatrix.needsUpdate = true;
     coneIM.instanceMatrix.needsUpdate = true;
     snowIM.instanceMatrix.needsUpdate = true;
+    cap2IM.instanceMatrix.needsUpdate = true;
     if (coneIM.instanceColor) coneIM.instanceColor.needsUpdate = true;
     if (snowIM.instanceColor) snowIM.instanceColor.needsUpdate = true;
-    trunkIM.frustumCulled = false; coneIM.frustumCulled = false; snowIM.frustumCulled = false;
-    scene.add(trunkIM); scene.add(coneIM); scene.add(snowIM);
+    if (cap2IM.instanceColor) cap2IM.instanceColor.needsUpdate = true;
+    trunkIM.frustumCulled = false; coneIM.frustumCulled = false; snowIM.frustumCulled = false; cap2IM.frustumCulled = false;
+    scene.add(trunkIM); scene.add(coneIM); scene.add(snowIM); scene.add(cap2IM);
   }
 
   function buildSnowfall() {
@@ -747,7 +1058,7 @@
   /* ---------- 圣诞树怪物 ---------- */
   function buildEnemy() {
     enemyGroup = new THREE.Group();
-    var bark = new THREE.MeshStandardMaterial({ color: 0x3a2718, roughness: 0.97, flatShading: true });
+    var bark = new THREE.MeshStandardMaterial({ color: 0x7a5c3e, roughness: 0.97, flatShading: true, map: barkTex(), bumpMap: barkTex(), bumpScale: 0.03 });
     var darkM = new THREE.MeshStandardMaterial({ color: 0x120e0a, roughness: 1 });
     var leafA = new THREE.MeshStandardMaterial({ color: 0x0c3220, roughness: 0.9, flatShading: true,
       emissive: 0x020d08, emissiveIntensity: 0.9 });
@@ -760,7 +1071,7 @@
     var redM = new THREE.MeshStandardMaterial({ color: 0x8e1712, emissive: 0x6e0d0a, emissiveIntensity: 1.2, roughness: 0.5 });
 
     /* 树干 */
-    var trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.98, 3.2, 12, 1), bark);
+    var trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.98, 3.2, q.pr >= 2 ? 20 : 12, 3), bark);
     trunk.position.y = 1.6;
     if (q.shadow) trunk.castShadow = true;
     enemyGroup.add(trunk);
@@ -779,7 +1090,7 @@
     var T = 6, y0 = 2.6, step = 0.92;
     for (var t = 0; t < T; t++) {
       var rr = 2.35 - t * 0.325;
-      var cone = new THREE.Mesh(new THREE.ConeGeometry(rr, 1.9, 11, 1), (t % 2 ? leafB : leafA));
+      var cone = new THREE.Mesh(new THREE.ConeGeometry(rr, 1.9, q.pr >= 2 ? 20 : 12, 3), (t % 2 ? leafB : leafA));
       cone.position.set(Math.sin(t * 1.7) * 0.1, y0 + t * step, Math.cos(t * 2.1) * 0.1);
       cone.rotation.y = t * 0.7;
       if (q.shadow) cone.castShadow = true;
@@ -794,6 +1105,20 @@
     var tip = new THREE.Mesh(new THREE.ConeGeometry(0.32, 1.2, 8), leafA);
     tip.position.y = y0 + T * step - 0.05;
     enemyGroup.add(tip);
+
+    /* 枝间垂下的冰棱 */
+    var iceM = new THREE.MeshStandardMaterial({ color: 0xd6ecff, roughness: 0.18, metalness: 0.05,
+      transparent: true, opacity: 0.72, emissive: 0x2a4a70, emissiveIntensity: 0.5, flatShading: true });
+    for (var ic = 0; ic < 40; ic++) {
+      var it2 = Math.floor(rnd(0, T - 1));
+      var ia = rnd(0, TAU);
+      var ir = (2.35 - it2 * 0.325) * rnd(0.6, 0.92);
+      var len = rnd(0.16, 0.62);
+      var icm = new THREE.Mesh(new THREE.ConeGeometry(rnd(0.03, 0.075), len, 5), iceM);
+      icm.position.set(Math.cos(ia) * ir, y0 + it2 * step - 0.55 - len * 0.4, Math.sin(ia) * ir);
+      icm.rotation.x = Math.PI;
+      enemyGroup.add(icm);
+    }
 
     /* 顶端歪斜的金属星 */
     var starShape = new THREE.Shape();
@@ -1645,7 +1970,7 @@
       camera.rotation.set(player.pitch, player.yaw, 0);
     }
     updateSnow(dt);
-    renderer.render(scene, camera);
+    renderFrame();
   }
 
   /* ================= 横屏 ================= */
