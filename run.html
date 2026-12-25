@@ -239,7 +239,7 @@
       <div class="lv" id="lv1">
         <div class="n">Level !</div>
         <div class="d">一条笔直的红灯走廊，看不见尽头。地上散落着障碍，两侧全是打不开的门。</div>
-        <div class="b">5 只笑魇并排 · <span id="lenTag">1500 m</span> · 12 秒静止</div>
+        <div class="b">笑魇数量可调（含关闭） · <span id="lenTag">1500 m</span> · 12 秒静止</div>
       </div>
     </div>
 
@@ -309,7 +309,9 @@
     <div class="s-row"><span>模糊强度</span>
       <input type="range" id="sBlur" min="0" max="100" step="5"><b id="sBlurV">45%</b>
     </div>
-    <div class="sf">和其它模式共用一份设置 · 分辨率管清晰度/流畅度，画质管雾与抗锯齿，打开面板时游戏暂停。</div>
+    <div class="s-row"><span>实体数量</span>
+      <input type="range" id="sEnt" min="0" max="5" step="1"><b id="sEntV">5 只</b>
+    </div>    <div class="sf">和其它模式共用一份设置 · 分辨率管清晰度/流畅度，画质管雾与抗锯齿，打开面板时游戏暂停。</div>
     <div class="sf" id="gfxInfo"></div>
   </div>
 
@@ -323,7 +325,7 @@
 try { if (window.AndroidHost) AndroidHost.setOrientation('landscape'); } catch (e) {}
 </script>
 <script src="three.min.js"></script>
-<script src="run.js?v=4130"></script>
+<script src="run.js?v=4401"></script>
 </body>
 </html>
 
