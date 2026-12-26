@@ -501,13 +501,13 @@
   function applySize() {
     if (!renderer) return;
     var cvNow = $('c');
-    var w = Math.max(2, Math.round(cvNow.clientWidth || window.innerWidth));
-    var h = Math.max(2, Math.round(cvNow.clientHeight || window.innerHeight));
+    var w = Math.max(2, Math.round(window.innerWidth));
+    var h = Math.max(2, Math.round(window.innerHeight));
     var r = Math.min(q.pr, window.devicePixelRatio || 1);
     var cap = resCap();
     if (w * r > cap) r = cap / w;
     if (h * r > cap) r = Math.min(r, cap / h);
-    r = Math.max(0.55, r);
+    r = Math.max(1, Math.min(r, 2));   // 绘制缓冲不少于 CSS 尺寸，否则部分安卓 WebView 会把画面贴在左下角
     renderer.setPixelRatio(r);
     renderer.setSize(w, h, false);
     if (camera) { camera.aspect = w / h; camera.updateProjectionMatrix(); }

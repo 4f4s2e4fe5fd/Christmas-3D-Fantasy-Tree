@@ -2738,8 +2738,8 @@
   function onResize() {
     if (!renderer) return;
     var cvNow = $('c');
-    var w = Math.max(2, Math.round(cvNow.clientWidth || window.innerWidth));
-    var h = Math.max(2, Math.round(cvNow.clientHeight || window.innerHeight));
+    var w = Math.max(2, Math.round(window.innerWidth));
+    var h = Math.max(2, Math.round(window.innerHeight));
     camera.aspect = w / h;
     camera.fov = SET.fov;
     camera.updateProjectionMatrix();

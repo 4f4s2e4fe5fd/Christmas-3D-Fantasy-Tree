@@ -76,6 +76,13 @@
     color:#ffe6df;box-shadow:0 12px 30px rgba(0,0,0,.6);opacity:0;transition:opacity .3s,transform .3s}
   #toast.show{opacity:1;transform:translate(-50%,0)}
 
+  #specBar{position:absolute;left:50%;top:calc(64px + env(safe-area-inset-top));transform:translateX(-50%);
+    padding:7px 14px;border-radius:11px;white-space:nowrap;font-size:12px;letter-spacing:1.1px;color:#ffd9c6;
+    background:linear-gradient(160deg,rgba(48,10,10,.94),rgba(10,2,2,.9));border:1px solid rgba(255,120,90,.45);
+    box-shadow:0 10px 26px rgba(0,0,0,.55);opacity:0;pointer-events:none;transition:opacity .35s}
+  #specBar.on{opacity:1}
+  #specBar b{color:#ff8a6a;letter-spacing:1.4px}
+
   #hint{position:absolute;left:0;right:calc(112px + env(safe-area-inset-right));bottom:calc(14px + env(safe-area-inset-bottom));
     text-align:center;font-size:11.5px;letter-spacing:1.6px;color:rgba(255,190,180,.62);text-shadow:0 2px 10px #000}
 
@@ -192,6 +199,64 @@
   #settings .sf{margin-top:12px;font-size:11px;line-height:1.7;color:rgba(255,190,175,.62);letter-spacing:.4px;
     border-top:1px dashed rgba(255,255,255,.12);padding-top:10px}
 
+  /* 多人联机面板 */
+  #mpMask{position:fixed;inset:0;z-index:27;background:rgba(4,0,0,.62);
+    -webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px);display:none}
+  #mpMask.show{display:block}
+  #mp{position:fixed;z-index:31;left:50%;top:50%;transform:translate(-50%,-50%) scale(.94);
+    width:min(92vw,392px);padding:14px 15px 12px;border-radius:20px;max-height:90vh;overflow:auto;
+    background:linear-gradient(165deg,rgba(58,12,12,.96),rgba(14,2,2,.97));
+    border:1px solid rgba(255,150,110,.35);
+    box-shadow:0 26px 70px rgba(0,0,0,.75), inset 0 1px 0 rgba(255,255,255,.12);
+    -webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px);
+    opacity:0;pointer-events:none;transition:opacity .26s,transform .3s cubic-bezier(.2,.9,.3,1.15);color:#ffe9e2}
+  #mp.show{opacity:1;pointer-events:auto;transform:translate(-50%,-50%) scale(1)}
+  #mp .sh{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
+  #mp .sh b{font-size:15px;letter-spacing:3px;color:#ff9d6f}
+  #mp .sh button{width:26px;height:26px;border-radius:9px;border:1px solid rgba(255,255,255,.16);
+    background:rgba(255,255,255,.07);color:#ffd9d2;font-size:14px;line-height:1;cursor:pointer}
+  #mp .mpTip{margin:0 0 10px;font-size:11px;line-height:1.6;color:rgba(255,190,175,.72)}
+  .mpBox{border-top:1px dashed rgba(255,255,255,.12);padding:9px 0 4px}
+  .mpBox .mpH{display:flex;align-items:baseline;gap:8px;margin-bottom:7px}
+  .mpBox .mpH b{font-size:12.5px;letter-spacing:1px;color:#ffb08a}
+  .mpBox .mpH span{font-size:10.5px;color:rgba(255,190,175,.6)}
+  #mp textarea{width:100%;box-sizing:border-box;margin:6px 0 0;padding:7px 9px;border-radius:10px;resize:vertical;
+    font-family:ui-monospace,Consolas,monospace;font-size:10.5px;line-height:1.5;
+    background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.12);color:#ffd9d2;outline:none}
+  #mp textarea:focus{border-color:rgba(255,140,90,.7)}
+  #mp input#mpName{width:100%;box-sizing:border-box;margin-top:2px;padding:9px 11px;border-radius:10px;
+    font-size:13px;letter-spacing:1px;font-family:inherit;
+    background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.12);color:#ffe3d8;outline:none}
+  #mp input#mpName:focus{border-color:rgba(255,140,90,.7)}
+  .mpBtn{width:100%;margin-top:6px;padding:9px 0;border-radius:11px;cursor:pointer;
+    font-size:12.5px;letter-spacing:1px;color:#fff3ea;
+    border:1px solid rgba(255,140,90,.5);
+    background:linear-gradient(160deg,rgba(255,120,60,.28),rgba(200,50,16,.22));transition:.18s}
+  .mpBtn:active{transform:scale(.98)}
+  .mpCopy{width:100%;margin-top:5px;padding:7px 0;border-radius:9px;cursor:pointer;font-size:11.5px;letter-spacing:1px;
+    color:#ffd9c6;border:1px solid rgba(255,150,110,.32);background:rgba(255,110,70,.10);-webkit-appearance:none}
+  .mpCopy:active{transform:scale(.98);background:rgba(255,110,70,.2)}
+  .mpStat{margin-top:9px;font-size:12px;letter-spacing:.5px;color:#ffcf9e;text-align:center}
+  #mp .mpFoot{margin:7px 0 0;font-size:10.5px;line-height:1.6;color:rgba(255,190,175,.55)}
+
+  .mpTabs{display:flex;gap:7px;margin:0 0 6px}
+  .mpTabs button{flex:1;padding:8px 0;border-radius:10px;cursor:pointer;font-size:12px;letter-spacing:1px;
+    color:rgba(255,205,185,.75);border:1px solid rgba(255,150,110,.28);background:rgba(255,255,255,.04);-webkit-appearance:none}
+  .mpTabs button.sel{color:#fff4ec;border-color:rgba(255,140,90,.66);
+    background:linear-gradient(160deg,rgba(255,120,60,.30),rgba(190,40,14,.24))}
+  .mpView{padding:2px 0 2px}
+  #mp input#mpCode,#mp input#mpJoinCode{width:100%;box-sizing:border-box;margin-top:7px;padding:11px 12px;border-radius:11px;
+    font-family:ui-monospace,Consolas,monospace;font-size:17px;letter-spacing:5px;text-align:center;
+    background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.14);color:#ffe9df;outline:none}
+  #mp input#mpCode{color:#ffb892;letter-spacing:6px}
+  #mp input#mpCode:focus{border-color:rgba(255,150,110,.45)}
+  #mp input#mpJoinCode:focus{border-color:rgba(255,140,90,.7)}
+  .mpHint{margin:7px 0 0;font-size:10.5px;line-height:1.6;color:rgba(255,190,175,.62)}
+  .mpAdv{margin-top:9px;border-top:1px dashed rgba(255,255,255,.12);padding-top:7px}
+  .mpAdv summary{font-size:10.8px;color:rgba(255,190,175,.7);cursor:pointer;list-style:none}
+  .mpAdv summary::-webkit-details-marker{display:none}
+  .mpAdv[open] summary{color:#ffb08a}
+
   @media (max-height:420px){
     #joy{width:104px;height:104px}
     #hint{font-size:10.5px;bottom:6px}
@@ -225,6 +290,7 @@
     <button id="btnSet" aria-label="设置">⚙</button>
     <div id="runBanner"><div class="t">RUN...</div><div class="s" id="runSub">12</div></div>
     <div id="toast"></div>
+    <div id="specBar"><b>◉ 观战</b> <span id="specTxt">观战中</span></div>
     <div id="hint">电脑 WASD 跑 · 鼠标转头　|　手机 左半屏摇杆 · 右半屏转视角</div>
     <div id="joy"><i id="joyKnob"></i></div>
   </div>
@@ -261,6 +327,7 @@
     </p>
     <div class="row">
       <button class="btn" id="btnStart">开 跑</button>
+      <button class="btn ghost" id="btnMP">多 人 联 机</button>
       <button class="btn ghost" id="btnBack">返回追逐战</button>
     </div>
   </div>
@@ -283,6 +350,61 @@
       <button class="btn" id="btnQuitYes">回主页</button>
       <button class="btn ghost" id="btnQuitNo">继续跑</button>
     </div>
+  </div>
+
+  <div id="mpMask"></div>
+  <div id="mp">
+    <div class="sh"><b>多 人 联 机</b><button id="mpClose">✕</button></div>
+    <p class="mpTip">主机点一下就有 4 位房间码，朋友输进去直接进 —— 不用回执码。</p>
+
+    <div class="mpTabs" id="mpTabs">
+      <button data-v="host" class="sel">我 是 主 机</button>
+      <button data-v="join">我 要 加 入</button>
+    </div>
+
+    <div class="mpBox">
+      <div class="mpH"><b>起个名字</b><span>同伴能看见你头顶的名牌</span></div>
+      <input id="mpName" maxlength="8" placeholder="你的名字（留空就是无名氏）">
+    </div>
+
+    <div class="mpView" id="mpHostView">
+      <button class="mpBtn" id="mpMake">生 成 房 间 码</button>
+      <input id="mpCode" readonly placeholder="房间码会出现在这里（不能手打）">
+      <button class="mpCopy" id="mpCopyCode">复制房间码</button>
+      <p class="mpHint">把 4 位码发给朋友（微信/QQ 直接发），他输入就能进来。换一个就点「生成房间码」再点一次。</p>
+    </div>
+
+    <div class="mpView" id="mpJoinView" style="display:none">
+      <input id="mpJoinCode" maxlength="4" inputmode="latin" placeholder="输入主机给的 4 位房间码">
+      <button class="mpBtn" id="mpJoin">加 入 房 间</button>
+      <p class="mpHint">4 位字母数字，大小写都行。连上后由主机点「开跑」，两边同时开始。</p>
+    </div>
+
+    <div class="mpStat" id="mpStat">未连接 · 主机先点「生成房间码」</div>
+
+    <details class="mpAdv">
+      <summary>连不上？用旧的手动码模式</summary>
+      <div class="mpBox">
+        <div class="mpH"><b>① 主机</b><span>生成邀请码（长串）</span></div>
+        <button class="mpBtn" id="mpCreate">创建房间 / 换一个</button>
+        <textarea id="mpOffer" rows="3" placeholder="邀请码会出现在这里（复制发给朋友）"></textarea>
+        <button class="mpCopy" id="mpCopy1">复制邀请码</button>
+      </div>
+      <div class="mpBox">
+        <div class="mpH"><b>② 朋友</b><span>把邀请码粘进来生成回执</span></div>
+        <textarea id="mpIn1" rows="3" placeholder="把主机发来的邀请码粘到这里"></textarea>
+        <button class="mpBtn" id="mpAnswer">生成回执码</button>
+        <textarea id="mpAnswerOut" rows="3" placeholder="回执码（复制发回给主机）"></textarea>
+        <button class="mpCopy" id="mpCopy2">复制回执码</button>
+      </div>
+      <div class="mpBox">
+        <div class="mpH"><b>③ 主机</b><span>把朋友发回的回执码粘进来</span></div>
+        <textarea id="mpIn2" rows="3" placeholder="把回执码粘到这里"></textarea>
+        <button class="mpBtn" id="mpConnect">连 接</button>
+      </div>
+    </details>
+
+    <p class="mpFoot">连上以后由主机点「开跑」，两边同时开始。中途掉线会退回单人跑。</p>
   </div>
 
   <div id="setMask"></div>
@@ -309,9 +431,10 @@
     <div class="s-row"><span>模糊强度</span>
       <input type="range" id="sBlur" min="0" max="100" step="5"><b id="sBlurV">45%</b>
     </div>
-    <div class="s-row"><span>实体数量</span>
+    <div class="s-row" id="rowEnt"><span>实体数量</span>
       <input type="range" id="sEnt" min="0" max="5" step="1"><b id="sEntV">5 只</b>
-    </div>    <div class="sf">和其它模式共用一份设置 · 分辨率管清晰度/流畅度，画质管雾与抗锯齿，打开面板时游戏暂停。</div>
+    </div>
+    <div class="sf" id="entHint" style="display:none">联机时实体数量由主机决定，客人跟随主机的设置。</div>    <div class="sf">和其它模式共用一份设置 · 分辨率管清晰度/流畅度，画质管雾与抗锯齿，打开面板时游戏暂停。</div>
     <div class="sf" id="gfxInfo"></div>
   </div>
 
@@ -325,7 +448,7 @@
 try { if (window.AndroidHost) AndroidHost.setOrientation('landscape'); } catch (e) {}
 </script>
 <script src="three.min.js"></script>
-<script src="run.js?v=4401"></script>
+<script src="run.js?v=4707"></script>
 </body>
 </html>
 
