@@ -582,8 +582,10 @@
     dirLight = new THREE.DirectionalLight(0xfff6e2, 2.15);
     dirLight.position.set(-15, 24, 13);
     dirLight.castShadow = QP[SET.quality].shadow > 0;
-    dirLight.shadow.mapSize.width = QP[SET.quality].shadow || 1024;
-    dirLight.shadow.mapSize.height = QP[SET.quality].shadow || 1024;
+    var TOUCHNOW = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
+    var shSize = Math.min(QP[SET.quality].shadow || 1024, TOUCHNOW ? 1024 : 2048);
+    dirLight.shadow.mapSize.width = shSize;
+    dirLight.shadow.mapSize.height = shSize;
     dirLight.shadow.camera.left = -16;
     dirLight.shadow.camera.right = 16;
     dirLight.shadow.camera.top = 18;
@@ -667,12 +669,15 @@
     drifts.receiveShadow = true; drifts.castShadow = false;
     var dm = new THREE.Object3D();
     for (var k = 0; k < ND; k++) {
-      var a = rnd(0, TAU), r = rnd(6.5, 42);
+      var a = rnd(0, TAU), r = rnd(9.5, 44);
       var dx = Math.cos(a) * r, dz = Math.sin(a) * r;
       dm.position.set(dx, groundH(dx, dz) - 0.36, dz);
       dm.rotation.set(0, rnd(0, TAU), 0);
-      var sc = rnd(0.6, 1.5);
-      dm.scale.set(sc * rnd(1.4, 2.4), sc * rnd(0.28, 0.42), sc * rnd(1.4, 2.4));
+      var sc = rnd(0.5, 1.15);
+      var hY = sc * rnd(0.42, 0.62);          // 雪堆做成圆润的鼓包，不是贴地的白饼
+      dm.position.set(dx, groundH(dx, dz) - hY * 0.68, dz);   // 大半个埋在雪里，只露出一截弧面
+      dm.rotation.set(0, rnd(0, TAU), 0);
+      dm.scale.set(sc * rnd(1.15, 1.85), hY, sc * rnd(1.15, 1.85));
       dm.updateMatrix();
       drifts.setMatrixAt(k, dm.matrix);
     }
@@ -2399,10 +2404,22 @@
     S.snowT += dt;
 
     S.fpsAcc += dt; S.fpsN++;
-    if (!S.tuned && S.fpsAcc > 2.5) {
+    // 帧率看门狗：两档降级（先降采样，再关阴影），只在确实跑不动时动
+    if (S.fpsAcc > 2.0) {
       var avg = S.fpsAcc / S.fpsN;
-      if (avg > 0.030 && renderer.getPixelRatio() > 1.25) renderer.setPixelRatio(1.25);
-      S.fpsAcc = 0; S.fpsN = 0; S.tuned = true;
+      S.tune = S.tune || 0;
+      if (avg > 0.030 && S.tune < 2) {
+        S.tune++;
+        if (S.tune === 1) {
+          if (renderer.getPixelRatio() > 1.25) renderer.setPixelRatio(1.25);
+        } else {
+          renderer.setPixelRatio(1.0);
+          renderer.shadowMap.enabled = false;
+          if (dirLight) dirLight.castShadow = false;
+        }
+      }
+      S.fpsAcc = 0; S.fpsN = 0;
+      S.tuned = true;
     }
 
     // 主题过渡
@@ -2731,7 +2748,9 @@
     PP.mC.uniforms.time.value = (PP.t += 0.017) % 100;
     PP.mesh.material = PP.mC;
     renderer.setRenderTarget(null);
-    renderer.setViewport(0, 0, renderer.domElement.width, renderer.domElement.height);
+    // setViewport 内部会再乘一次 pixelRatio：这里必须传 CSS 像素，否则高 DPI 手机上画面比例会错
+    var _svPr = renderer.getPixelRatio() || 1;
+    renderer.setViewport(0, 0, renderer.domElement.width / _svPr, renderer.domElement.height / _svPr);
     renderer.render(PP.s, PP.cam);
   }
 

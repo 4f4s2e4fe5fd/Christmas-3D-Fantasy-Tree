@@ -13,6 +13,9 @@
   html,body{width:100%;height:100%;overflow:hidden;background:#080000;color:#ffe9e4;
     font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
     -webkit-user-select:none;user-select:none;overscroll-behavior:none;touch-action:none}
+  /* 手动横屏容器：系统锁了自动旋转时，把整页转 90° 当横屏玩 */
+  #stage{position:fixed;left:0;top:0;width:100%;height:100%;transform-origin:0 0;overflow:hidden;background:#080000}
+  #stage.rot{will-change:transform}
   #c{position:fixed;inset:0;width:100%;height:100%;display:block}
 
   /* 暗角 / 危险 */
@@ -52,7 +55,7 @@
   #stateChip.chase{border-color:rgba(255,60,50,.85);box-shadow:0 0 26px rgba(255,50,40,.5);animation:pulseChip .9s ease-in-out infinite}
   @keyframes pulseChip{0%,100%{box-shadow:0 0 18px rgba(255,50,40,.3)}50%{box-shadow:0 0 34px rgba(255,50,40,.66)}}
 
-  #btnHome,#btnSet{position:absolute;right:calc(14px + env(safe-area-inset-right));
+  #btnHome,#btnSet,#btnRot{position:absolute;right:calc(14px + env(safe-area-inset-right));
     width:42px;height:42px;border-radius:14px;pointer-events:auto;z-index:13;cursor:pointer;
     display:flex;align-items:center;justify-content:center;font-size:19px;line-height:1;
     border:1px solid rgba(255,120,100,.28);color:#ffd9d2;touch-action:none;
@@ -60,7 +63,10 @@
     box-shadow:0 8px 20px rgba(0,0,0,.5), inset 0 1px 0 rgba(255,255,255,.08)}
   #btnHome{top:calc(64px + env(safe-area-inset-top))}
   #btnSet{top:calc(112px + env(safe-area-inset-top));font-size:18px}
-  #btnHome:active,#btnSet:active{transform:scale(.93)}
+  #btnRot{top:calc(160px + env(safe-area-inset-top));font-size:17px;display:none}
+  #btnRot.show{display:flex}
+  #btnRot.on{border-color:rgba(255,150,110,.7);color:#fff2ea;box-shadow:0 0 18px rgba(255,110,70,.45)}
+  #btnHome:active,#btnSet:active,#btnRot:active{transform:scale(.93)}
 
   #runBanner{position:absolute;left:0;right:0;top:26%;text-align:center;opacity:0;transition:opacity .3s}
   #runBanner.on{opacity:1}
@@ -136,6 +142,28 @@
     font-variant-numeric:tabular-nums}
   #lenCustom.show{display:block}
 
+  /* 实体数量（和走廊长度同一屏） */
+  #entCustom{display:none;margin-top:8px;width:100%;padding:8px 12px;border-radius:11px;font-size:13px;
+    border:1px solid rgba(255,150,110,.35);background:rgba(0,0,0,.35);color:#ffe2d8;outline:none;
+    font-variant-numeric:tabular-nums}
+  #entCustom.show{display:block}
+  .entImgRow{display:flex;gap:8px;margin-top:8px}
+  .entSkinRow{margin-top:10px}
+  .entSkinRow>span{display:block;font-size:11px;letter-spacing:1.2px;color:rgba(255,190,175,.72);margin-bottom:6px}
+  .entImgPick{flex:1;display:flex;align-items:center;justify-content:center;padding:8px 0;
+    font-size:11.5px;letter-spacing:1px;cursor:pointer;color:#ffd0c2;
+    border:1px solid rgba(255,150,110,.34);background:rgba(255,255,255,.05)}
+  .entImgPick.on{border-color:rgba(255,150,90,.95);color:#fff2e8;
+    background:linear-gradient(160deg,rgba(255,120,60,.30),rgba(220,60,20,.2))}
+  #entImg{display:none}
+  .entImgClr{padding:8px 14px;font-size:11.5px;letter-spacing:1px;cursor:pointer;color:#ffc9bd;
+    border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.05)}
+  .entImgName{margin-top:7px;font-size:10.5px;line-height:1.5;color:rgba(255,190,175,.62);word-break:break-all}
+  #settings input[type=color],#lightBox input[type=color]{flex:1;height:26px;padding:0;cursor:pointer;
+    border:1px solid rgba(255,255,255,.18);background:rgba(255,255,255,.06)}
+  #lightBox .s-row{margin:8px 0;font-size:12.5px}
+  #lightBox .s-row>span{flex:0 0 44px;color:rgba(255,190,175,.85)}
+
   #start{justify-content:flex-start;padding-top:max(14px,4.6vh);padding-bottom:max(14px,4.6vh);overflow-y:auto}
 
   .btn{padding:13px 36px;border-radius:15px;font-size:15px;letter-spacing:3px;font-weight:700;cursor:pointer;
@@ -157,6 +185,18 @@
   @keyframes rot{0%,30%{transform:rotate(0)}70%,100%{transform:rotate(90deg)}}
   #rotate b{font-size:15px;letter-spacing:3px}
   #rotate small{font-size:11.5px;color:rgba(255,190,180,.6);letter-spacing:1px}
+  #rotGo{margin-top:4px;padding:13px 26px;border:1px solid rgba(255,120,80,.6);color:#2a0705;
+    font-size:14px;letter-spacing:2px;font-weight:700;cursor:pointer;touch-action:manipulation;
+    background:linear-gradient(180deg,#ffd9c4,#ff8a52 55%,#e0431c);box-shadow:0 10px 26px rgba(255,80,40,.32)}
+  #rotGo:active{transform:scale(.96)}
+  #rotDir{padding:9px 20px;border:1px solid rgba(255,140,110,.4);color:#ffd9d2;font-size:12px;
+    letter-spacing:2px;cursor:pointer;touch-action:manipulation;
+    background:linear-gradient(160deg,rgba(56,12,12,.9),rgba(14,3,3,.9))}
+  #rotDir:active{transform:scale(.96)}
+  #rotTip{position:fixed;left:50%;top:14px;transform:translateX(-50%);z-index:20;display:none;
+    padding:7px 16px;background:rgba(24,4,4,.82);border:1px solid rgba(255,140,110,.35);
+    color:#ffe3d8;font-size:12px;letter-spacing:1px;pointer-events:none}
+  #rotTip.show{display:block}
 
   #lockHint{position:fixed;left:50%;bottom:60px;transform:translateX(-50%) translateY(8px);z-index:15;
     display:none;cursor:pointer;opacity:0;transition:opacity .35s,transform .35s}
@@ -272,9 +312,16 @@
     .lenBtns button{padding:6px 0;font-size:11.5px}
     .btn{padding:10px 26px;font-size:14px}
   }
+  /* ================= 方形界面：面板直角，触控控件保持圆形 ================= */
+  *{border-radius:0!important}
+  #joy,#joyKnob,#stateChip .dot,#rotate .ph,#rotate .ph:after,#distBarWrap,#distBarWrap i{border-radius:50%!important}
+  #btnHome,#btnSet,#btnRot{border-radius:14px!important}
+  #rotGo{border-radius:14px!important}
+  #toast,#lockHint div{border-radius:12px!important}
 </style>
 </head>
 <body>
+<div id="stage">
   <canvas id="c"></canvas>
   <div id="vig"></div>
   <div id="danger"></div>
@@ -288,6 +335,7 @@
     <div id="stateChip" class="idle"><i class="dot"></i><span class="st" id="stateTxt">静止</span><span class="cd" id="stateCd">12s</span></div>
     <button id="btnHome" aria-label="返回主页">⌂</button>
     <button id="btnSet" aria-label="设置">⚙</button>
+    <button id="btnRot" aria-label="手动横屏">⟳</button>
     <div id="runBanner"><div class="t">RUN...</div><div class="s" id="runSub">12</div></div>
     <div id="toast"></div>
     <div id="specBar"><b>◉ 观战</b> <span id="specTxt">观战中</span></div>
@@ -305,7 +353,7 @@
       <div class="lv" id="lv1">
         <div class="n">Level !</div>
         <div class="d">一条笔直的红灯走廊，看不见尽头。地上散落着障碍，两侧全是打不开的门。</div>
-        <div class="b">笑魇数量可调（含关闭） · <span id="lenTag">1500 m</span> · 12 秒静止</div>
+        <div class="b">实体 0~12 只可调 · 可放图片当纸片实体 · <span id="lenTag">1500 m</span> · 12 秒静止</div>
       </div>
     </div>
 
@@ -320,9 +368,45 @@
       <input type="number" id="lenCustom" min="200" max="4000" step="50" value="1500" inputmode="numeric">
     </div>
 
+    <div class="lenBox" id="entBox">
+      <div class="lenTop"><span>实体数量</span><b id="entTip">5 只并排压过来</b></div>
+      <div class="lenBtns" id="entBtns">
+        <button data-ent="0">关</button>
+        <button data-ent="1">1 只</button>
+        <button data-ent="3">3 只</button>
+        <button data-ent="5">5 只</button>
+        <button data-ent="custom">自定义</button>
+      </div>
+      <input type="number" id="entCustom" min="0" max="12" step="1" value="5" inputmode="numeric">
+      <div class="entSkinRow">
+        <span>实体外观</span>
+        <div class="lenBtns" id="entSkinBtns">
+          <button data-skin="0">笑魇（默认）</button>
+          <button data-skin="1">自定义 · 纸片</button>
+        </div>
+      </div>
+      <div class="entImgRow">
+        <label class="entImgPick" for="entImg">换个图片 · 当纸片实体</label>
+        <input type="file" id="entImg" accept="image/*">
+        <button class="entImgClr" id="entImgClear">清除</button>
+      </div>
+      <div class="entImgName" id="entImgName">没选图片 · 用默认的笑魇笑脸</div>
+    </div>
+
+    <div class="lenBox" id="lightBox">
+      <div class="lenTop"><span>灯光</span><b id="lightTip">红调 · 强度 100%</b></div>
+      <div class="s-row"><span>颜色</span>
+        <input type="color" id="sLightCol" value="#ff5c3a"><b id="sLightColV">#FF5C3A</b>
+      </div>
+      <div class="s-row"><span>强度</span>
+        <input type="range" id="sLightPow" min="30" max="200" step="5"><b id="sLightPowV">100%</b>
+      </div>
+    </div>
+
     <p>
-      你<b style="color:#ff8a6a">只有 12 秒</b>，之后它们会从背后涌过来。<br>
-      你跑 <b style="color:#ff8a6a">8.00 m/s</b>，它们 <b style="color:#ff8a6a">7.84 m/s</b> —— 它们穿墙、穿门、穿障碍，你不行。<br>
+      你<b style="color:#ff8a6a">只有 12 秒</b>，之后它们会从前面整排压过来。<br>
+      你跑 <b style="color:#ff8a6a">8.00 m/s</b>，它们 <b style="color:#ff8a6a">7.01 m/s</b> —— 它们穿墙、穿门、穿障碍，你不行。<br>
+      整排中间<b style="color:#ff8a6a">会留一道缝</b>，缝会慢慢走，跟上去钻过去才有活路。
       走廊 <b id="lenTxt">1500</b> m，尽头是刺眼的白光。
     </p>
     <div class="row">
@@ -431,10 +515,8 @@
     <div class="s-row"><span>模糊强度</span>
       <input type="range" id="sBlur" min="0" max="100" step="5"><b id="sBlurV">45%</b>
     </div>
-    <div class="s-row" id="rowEnt"><span>实体数量</span>
-      <input type="range" id="sEnt" min="0" max="5" step="1"><b id="sEntV">5 只</b>
-    </div>
-    <div class="sf" id="entHint" style="display:none">联机时实体数量由主机决定，客人跟随主机的设置。</div>    <div class="sf">和其它模式共用一份设置 · 分辨率管清晰度/流畅度，画质管雾与抗锯齿，打开面板时游戏暂停。</div>
+    <div class="sf" id="entHint" style="display:none">联机时实体数量由主机决定（主机在「走廊长度」那一屏设置），客人跟随主机的设置。</div>
+    <div class="sf">实体数量、灯光颜色/强度都挪到「走廊长度」那一屏了，开跑前直接调 · 打开面板时游戏暂停。</div>
     <div class="sf" id="gfxInfo"></div>
   </div>
 
@@ -442,15 +524,24 @@
     <div class="ph"></div>
     <b>把手机横过来</b>
     <small>这个模式是横屏的，转一下就好</small>
+    <button id="rotGo">手 动 翻 转 · 不 用 转 手 机</button>
+    <small style="opacity:.72">系统锁了自动旋转、或者屏幕转不过来？点上面的按钮，画面自己横过来。</small>
+    <button id="rotDir">⇄　换 个 方 向</button>
   </div>
+
+  <div id="rotTip">再点 ⟳ 可以转回来</div>
 
 <script>
 try { if (window.AndroidHost) AndroidHost.setOrientation('landscape'); } catch (e) {}
 </script>
 <script src="three.min.js"></script>
-<script src="run.js?v=4707"></script>
+<script src="run.js?v=4104"></script>
+</div>
 </body>
 </html>
+
+
+
 
 
 

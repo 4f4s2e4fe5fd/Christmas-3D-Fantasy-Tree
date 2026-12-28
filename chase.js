@@ -45,7 +45,7 @@
     if (sun) {
       sun.castShadow = q.shadow > 0;
       if (q.shadow > 0) {
-        sun.shadow.mapSize.width = sun.shadow.mapSize.height = q.shadow;
+        var smq = Math.min(q.shadow, isTouch ? 1024 : 2048); sun.shadow.mapSize.width = sun.shadow.mapSize.height = smq;
         if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
       }
     }
@@ -403,7 +403,8 @@
     renderer.toneMappingExposure = 1.02 * BRIGHT;
     if (q.shadow) {
       renderer.shadowMap.enabled = true;
-      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      // 手机上 PCFSoft 太贵，用 PCF 就够；桌面保留柔和阴影
+      renderer.shadowMap.type = isTouch ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
     }
 
     scene = new THREE.Scene();
@@ -465,7 +466,7 @@
     dir.position.set(28, 42, 18);
     if (q.shadow) {
       dir.castShadow = true;
-      dir.shadow.mapSize.width = dir.shadow.mapSize.height = q.shadow;
+      dir.shadow.mapSize.width = dir.shadow.mapSize.height = Math.min(q.shadow, isTouch ? 1024 : 2048);
       dir.shadow.camera.left = -46; dir.shadow.camera.right = 46;
       dir.shadow.camera.top = 46; dir.shadow.camera.bottom = -46;
       dir.shadow.camera.near = 1; dir.shadow.camera.far = 140;
@@ -500,9 +501,8 @@
   function resCap() { var c = RES_CAP[SET.res] || RES_CAP.high; return isTouch ? Math.min(c, MAX_BUF) : c; }
   function applySize() {
     if (!renderer) return;
-    var cvNow = $('c');
-    var w = Math.max(2, Math.round(window.innerWidth));
-    var h = Math.max(2, Math.round(window.innerHeight));
+    // 逻辑尺寸：手动横屏时宽高互换
+    var w = LW(), h = LH();
     var r = Math.min(q.pr, window.devicePixelRatio || 1);
     var cap = resCap();
     if (w * r > cap) r = cap / w;
@@ -518,6 +518,12 @@
 
   function onResize() {
     if (!renderer) return;
+    if (ROT) {
+      if (!isPortrait()) ROT = false;   // 手机真转过来了，自动退出手动横屏
+      applyStageSize();
+      var b = $('btnRot');
+      if (b) { b.classList.toggle('on', ROT); b.textContent = ROT ? '⟲' : '⟳'; }
+    }
     applySize();
     checkRotate();
   }
@@ -642,7 +648,10 @@
     PP.mC.uniforms.time.value = (PP.t += 0.017) % 100;
     PP.mesh.material = PP.mC;
     renderer.setRenderTarget(null);
-    renderer.setViewport(0, 0, renderer.domElement.width, renderer.domElement.height);
+    // setViewport 内部会再乘一次 pixelRatio：这里必须传 CSS 像素，否则高 DPI 手机上
+    // 视口被放大 pixelRatio 倍，画面只露出左下角一块、比例全错
+    var _svPr = renderer.getPixelRatio() || 1;
+    renderer.setViewport(0, 0, renderer.domElement.width / _svPr, renderer.domElement.height / _svPr);
     renderer.render(PP.s, PP.cam);
   }
 
@@ -1076,15 +1085,20 @@
     if (q.shadow) trunk.castShadow = true;
     enemyGroup.add(trunk);
 
-    /* 根爪 */
+    /* 根爪（合并成一次绘制，省 5 次 draw call） */
+    var rootGeo = new THREE.ConeGeometry(0.32, 1.8, 5);
+    var rootIM = new THREE.InstancedMesh(rootGeo, bark, 6);
+    var rmt = new THREE.Matrix4(), rqt = new THREE.Quaternion(), rpv = new THREE.Vector3(), rsv = new THREE.Vector3(1, 1, 1), rev = new THREE.Euler();
     for (var i = 0; i < 6; i++) {
       var a = (i / 6) * TAU + 0.4;
-      var root = new THREE.Mesh(new THREE.ConeGeometry(0.32, 1.8, 5), bark);
-      root.position.set(Math.cos(a) * 0.95, 0.5, Math.sin(a) * 0.95);
-      root.rotation.z = Math.cos(a) * 1.2;
-      root.rotation.x = -Math.sin(a) * 1.2;
-      enemyGroup.add(root);
+      rpv.set(Math.cos(a) * 0.95, 0.5, Math.sin(a) * 0.95);
+      rev.set(-Math.sin(a) * 1.2, 0, Math.cos(a) * 1.2);
+      rqt.setFromEuler(rev);
+      rmt.compose(rpv, rqt, rsv);
+      rootIM.setMatrixAt(i, rmt);
     }
+    rootIM.instanceMatrix.needsUpdate = true;
+    enemyGroup.add(rootIM);
 
     /* 六层树冠 */
     var T = 6, y0 = 2.6, step = 0.92;
@@ -1106,19 +1120,26 @@
     tip.position.y = y0 + T * step - 0.05;
     enemyGroup.add(tip);
 
-    /* 枝间垂下的冰棱 */
+    /* 枝间垂下的冰棱（40 根合并成一次绘制） */
     var iceM = new THREE.MeshStandardMaterial({ color: 0xd6ecff, roughness: 0.18, metalness: 0.05,
       transparent: true, opacity: 0.72, emissive: 0x2a4a70, emissiveIntensity: 0.5, flatShading: true });
+    var iceGeo = new THREE.ConeGeometry(1, 1, 5);
+    var iceIM = new THREE.InstancedMesh(iceGeo, iceM, 40);
+    var imt = new THREE.Matrix4(), iqt = new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.PI, 0, 0));
+    var ipv = new THREE.Vector3(), isv = new THREE.Vector3();
     for (var ic = 0; ic < 40; ic++) {
       var it2 = Math.floor(rnd(0, T - 1));
       var ia = rnd(0, TAU);
       var ir = (2.35 - it2 * 0.325) * rnd(0.6, 0.92);
       var len = rnd(0.16, 0.62);
-      var icm = new THREE.Mesh(new THREE.ConeGeometry(rnd(0.03, 0.075), len, 5), iceM);
-      icm.position.set(Math.cos(ia) * ir, y0 + it2 * step - 0.55 - len * 0.4, Math.sin(ia) * ir);
-      icm.rotation.x = Math.PI;
-      enemyGroup.add(icm);
+      var irad = rnd(0.03, 0.075);
+      ipv.set(Math.cos(ia) * ir, y0 + it2 * step - 0.55 - len * 0.4, Math.sin(ia) * ir);
+      isv.set(irad, len, irad);
+      imt.compose(ipv, iqt, isv);
+      iceIM.setMatrixAt(ic, imt);
     }
+    iceIM.instanceMatrix.needsUpdate = true;
+    enemyGroup.add(iceIM);
 
     /* 顶端歪斜的金属星 */
     var starShape = new THREE.Shape();
@@ -1496,14 +1517,15 @@
     cv.addEventListener('pointerdown', function (e) {
       if (!G.running) return;
       if (e.pointerType === 'mouse') return;
-      var W = window.innerWidth;
-      if (e.clientX < W * 0.46 && joy.id === -1) {
+      // 手动横屏时左右半屏的判断也要跟着转
+      var lxp = p2x(e.clientX, e.clientY), lyp = p2y(e.clientX, e.clientY);
+      if (lxp < LW() * 0.46 && joy.id === -1) {
         joy.id = e.pointerId; joy.active = true;
         joy.ox = e.clientX; joy.oy = e.clientY;
         joy.dx = joy.dy = 0;
         joyEl.classList.add('on');
-        joyEl.style.left = (e.clientX - 60) + 'px';
-        joyEl.style.top = (e.clientY - 60) + 'px';
+        joyEl.style.left = (lxp - 60) + 'px';
+        joyEl.style.top = (lyp - 60) + 'px';
         joyEl.style.bottom = 'auto';
         knob.style.transform = 'translate(0,0)';
       } else if (look.id === -1) {
@@ -1513,7 +1535,8 @@
     window.addEventListener('pointermove', function (e) {
       if (!G.running) return;
       if (e.pointerId === joy.id) {
-        var dx = e.clientX - joy.ox, dy = e.clientY - joy.oy;
+        var dx = d2x(e.clientX - joy.ox, e.clientY - joy.oy);
+        var dy = d2y(e.clientX - joy.ox, e.clientY - joy.oy);
         var len = Math.sqrt(dx * dx + dy * dy), max = 54;
         var kk = len > max ? max / len : 1;
         joy.dx = dx * kk; joy.dy = dy * kk;
@@ -1521,7 +1544,8 @@
         joy.x = nx; joy.y = ny;
         knob.style.transform = 'translate(' + joy.dx.toFixed(1) + 'px,' + joy.dy.toFixed(1) + 'px)';
       } else if (e.pointerId === look.id) {
-        var mx = e.clientX - look.lx, my = e.clientY - look.ly;
+        var mx = d2x(e.clientX - look.lx, e.clientY - look.ly);
+        var my = d2y(e.clientX - look.lx, e.clientY - look.ly);
         look.lx = e.clientX; look.ly = e.clientY;
         var s2 = 0.0034 * SENS;
         player.yaw -= mx * s2;
@@ -1951,9 +1975,27 @@
   }
 
   /* ================= 主循环 ================= */
+  var PERF = { n: 0, t0: 0, step: 0 };
   function loop() {
     requestAnimationFrame(loop);
     var dt = Math.min(clock.getDelta(), 0.05);
+    // 帧率看门狗：跑不动就逐级关掉最贵的东西（阴影 → 雪量 → 雾）
+    PERF.n++;
+    var nowMs = (performance && performance.now) ? performance.now() : Date.now();
+    if (!PERF.t0) PERF.t0 = nowMs;
+    else if (nowMs - PERF.t0 > 1500 && PERF.n > 10) {
+      var fpsNow = PERF.n * 1000 / (nowMs - PERF.t0);
+      if (fpsNow < 27 && PERF.step < 2) {
+        PERF.step++;
+        if (PERF.step === 1) {
+          renderer.shadowMap.enabled = false;          // 阴影最贵，先砍
+          if (sun) sun.castShadow = false;
+        } else if (scene && scene.fog) {
+          scene.fog.density = Math.min(0.05, (scene.fog.density || q.fog) * 1.35);  // 加雾，减远景填充
+        }
+      }
+      PERF.t0 = nowMs; PERF.n = 0;
+    }
     if (G.running && !G.uiPause) {
       G.t += dt;
       if (G.giftCd > 0) G.giftCd = Math.max(0, G.giftCd - dt);
@@ -1973,11 +2015,84 @@
     renderFrame();
   }
 
-  /* ================= 横屏 ================= */
+  /* ================= 横屏 / 手动翻转 ================= */
+  var ROT = false, ROTDIR = 1;   // ROTDIR 1 = 顺转 90°，-1 = 逆转 90°
   function isPortrait() { return window.innerHeight > window.innerWidth; }
+  function LW() { return ROT ? Math.max(2, Math.round(window.innerHeight)) : Math.max(2, Math.round(window.innerWidth)); }
+  function LH() { return ROT ? Math.max(2, Math.round(window.innerWidth)) : Math.max(2, Math.round(window.innerHeight)); }
+  function p2x(cx, cy) { return ROT ? (ROTDIR > 0 ? cy : (Math.round(window.innerHeight) - cy)) : cx; }
+  function p2y(cx, cy) { return ROT ? (ROTDIR > 0 ? (Math.round(window.innerWidth) - cx) : cx) : cy; }
+  function d2x(dx, dy) { return ROT ? (ROTDIR > 0 ? dy : -dy) : dx; }
+  function d2y(dx, dy) { return ROT ? (ROTDIR > 0 ? -dx : dx) : dy; }
+
+  function applyStageSize() {
+    var st = $('stage'); if (!st) return;
+    var sw = Math.round(window.innerWidth), sh = Math.round(window.innerHeight);
+    if (ROT) {
+      st.style.width = sh + 'px';
+      st.style.height = sw + 'px';
+      st.style.transform = ROTDIR > 0
+        ? 'translate(' + sw + 'px,0) rotate(90deg)'
+        : 'translate(0,' + sh + 'px) rotate(-90deg)';
+      st.classList.add('rot');
+    } else {
+      st.style.width = '100%';
+      st.style.height = '100%';
+      st.style.transform = 'none';
+      st.classList.remove('rot');
+    }
+  }
+
+  var rotTipT = 0;
+  function setRot(on, dir) {
+    if (dir) ROTDIR = dir;
+    ROT = !!on;
+    applyStageSize();
+    if (renderer) applySize();
+    var b = $('btnRot');
+    if (b) { b.classList.toggle('on', ROT); b.textContent = ROT ? '⟲' : '⟳'; }
+    // 清掉残留触控，避免摇杆卡在旧坐标
+    if (typeof joy !== 'undefined' && joy) { joy.id = -1; joy.active = false; joy.x = 0; joy.y = 0; joy.dx = 0; joy.dy = 0; }
+    if (typeof look !== 'undefined' && look) look.id = -1;
+    var jy = $('joy'); if (jy) jy.classList.remove('on');
+    var kn = $('joyKnob'); if (kn) kn.style.transform = 'translate(0,0)';
+    var tip = $('rotTip');
+    if (tip) {
+      if (ROT) {
+        tip.textContent = '手动横屏中 · 点 ⟲ 转回竖屏';
+        tip.classList.add('show');
+        clearTimeout(rotTipT);
+        rotTipT = setTimeout(function () { tip.classList.remove('show'); }, 4200);
+      } else tip.classList.remove('show');
+    }
+    checkRotate();
+  }
+
   function checkRotate() {
-    var need = isTouch && isPortrait() && G.running && !G.over;
-    $('rotate').classList.toggle('show', need);
+    var ov = $('rotate');
+    if (ov) ov.classList.toggle('show', isTouch && isPortrait() && !ROT);
+    var b = $('btnRot');
+    if (b) b.classList.toggle('show', isTouch);
+  }
+
+  function bindRotButtons() {
+    var go = $('rotGo');
+    if (go) go.addEventListener('click', function (e) {
+      e.preventDefault(); e.stopPropagation();
+      setRot(true, ROTDIR);
+    });
+    var dr = $('rotDir');
+    if (dr) dr.addEventListener('click', function (e) {
+      e.preventDefault(); e.stopPropagation();
+      ROTDIR = -ROTDIR;
+      applyStageSize();
+      if (renderer) applySize();
+    });
+    var bt = $('btnRot');
+    if (bt) bt.addEventListener('click', function (e) {
+      e.preventDefault(); e.stopPropagation();
+      setRot(!ROT, ROTDIR);
+    });
   }
   function requestLandscape() {
     try { if (window.AndroidHost && isTouch) AndroidHost.setOrientation('landscape'); } catch (e) {}
@@ -2086,6 +2201,8 @@
     bindInput();
     bindSettings();
     bindHome();
+    bindRotButtons();
+    applyStageSize();
     resetGame();
     G.running = false;
 

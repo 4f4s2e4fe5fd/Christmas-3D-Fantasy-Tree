@@ -13,6 +13,8 @@
   html,body{width:100%;height:100%;overflow:hidden;background:#04070d;color:#eaf2ff;
     font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
     -webkit-user-select:none;user-select:none;overscroll-behavior:none;touch-action:none}
+  /* 手动横屏容器：系统锁了自动旋转时，把整页转 90° 当横屏玩 */
+  #stage{position:fixed;left:0;top:0;width:100%;height:100%;transform-origin:0 0;overflow:hidden;background:#04070d}
   #c{position:fixed;inset:0;width:100%;height:100%;display:block}
 
   /* ------- 通用 HUD ------- */
@@ -156,6 +158,18 @@
   @keyframes rot{0%,30%{transform:rotate(0)}70%,100%{transform:rotate(90deg)}}
   #rotate b{font-size:15px;letter-spacing:3px}
   #rotate small{font-size:11.5px;color:rgba(190,212,242,.6);letter-spacing:1px}
+  #rotGo{margin-top:4px;padding:13px 26px;border:1px solid rgba(150,200,255,.6);color:#08131f;
+    font-size:14px;letter-spacing:2px;font-weight:700;cursor:pointer;touch-action:manipulation;
+    background:linear-gradient(180deg,#eaf4ff,#9fd0ff 55%,#3f8fe0);box-shadow:0 10px 26px rgba(60,140,230,.32)}
+  #rotGo:active{transform:scale(.96)}
+  #rotDir{padding:9px 20px;border:1px solid rgba(150,200,255,.4);color:#dceaff;font-size:12px;
+    letter-spacing:2px;cursor:pointer;touch-action:manipulation;
+    background:linear-gradient(160deg,rgba(30,50,82,.9),rgba(12,20,36,.9))}
+  #rotDir:active{transform:scale(.96)}
+  #rotTip{position:fixed;left:50%;top:14px;transform:translateX(-50%);z-index:20;display:none;
+    padding:7px 16px;background:rgba(8,16,30,.82);border:1px solid rgba(150,200,255,.35);
+    color:#e6f0ff;font-size:12px;letter-spacing:1px;pointer-events:none}
+  #rotTip.show{display:block}
 
   #lockHint{position:fixed;left:50%;bottom:64px;transform:translateX(-50%) translateY(8px);z-index:15;
     display:none;cursor:pointer;opacity:0;transition:opacity .35s,transform .35s}
@@ -187,6 +201,16 @@
     box-shadow:0 8px 20px rgba(0,0,0,.45), inset 0 1px 0 rgba(255,255,255,.1);
     backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
   #btnHome:active{transform:scale(.93)}
+  #btnRot{position:absolute;right:calc(14px + env(safe-area-inset-right));top:calc(160px + env(safe-area-inset-top));
+    width:42px;height:42px;border-radius:14px;pointer-events:auto;z-index:13;cursor:pointer;display:none;
+    align-items:center;justify-content:center;font-size:17px;line-height:1;
+    border:1px solid rgba(140,200,255,.28);color:#dbe9ff;touch-action:none;
+    background:linear-gradient(160deg,rgba(20,36,62,.82),rgba(8,14,28,.78));
+    box-shadow:0 8px 20px rgba(0,0,0,.45), inset 0 1px 0 rgba(255,255,255,.1);
+    backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+  #btnRot.show{display:flex}
+  #btnRot.on{border-color:rgba(150,210,255,.75);color:#fff;box-shadow:0 0 18px rgba(120,190,255,.45)}
+  #btnRot:active{transform:scale(.93)}
   #setStart{position:absolute;right:16px;top:16px;z-index:21;width:42px;height:42px;border-radius:14px;
     display:flex;align-items:center;justify-content:center;font-size:18px;line-height:1;cursor:pointer;
     border:1px solid rgba(150,190,240,.35);color:#dbe9ff;
@@ -227,6 +251,7 @@
 </style>
 </head>
 <body>
+<div id="stage">
   <canvas id="c"></canvas>
   <div id="danger"></div>
   <div id="ice"></div>
@@ -250,6 +275,7 @@
     <button class="act" id="freezeBtn"><span class="fi">❄</span>冻结<small>30 秒 · 一次</small></button>
     <button id="btnSet" aria-label="设置">⚙</button>
     <button id="btnHome" aria-label="返回主页">⌂</button>
+    <button id="btnRot" aria-label="手动横屏">⟳</button>
   </div>
 
   <div id="lockHint"><div>点击画面 · 锁定鼠标视角</div></div>
@@ -324,7 +350,12 @@
     <div class="ph"></div>
     <b>把手机横过来</b>
     <small>这个模式是横屏的，转一下就好</small>
+    <button id="rotGo">手 动 翻 转 · 不 用 转 手 机</button>
+    <small style="opacity:.72">系统锁了自动旋转、或者屏幕转不过来？点上面的按钮，画面自己横过来。</small>
+    <button id="rotDir">⇄　换 个 方 向</button>
   </div>
+
+  <div id="rotTip">再点 ⟳ 可以转回来</div>
 
   <div class="screen hide" id="quit">
     <h2>回主页？</h2>
@@ -336,7 +367,8 @@
   </div>
 
   <script src="three.min.js"></script>
-  <script src="chase.js?v=4011"></script>
+  <script src="chase.js?v=4100"></script>
+</div>
 </body>
 </html>
 

@@ -18,7 +18,13 @@
   SET.blurAmt = Math.min(1, Math.max(0, SET.blurAmt));
   SET.fov = Math.min(95, Math.max(55, SET.fov));
   if (typeof SET.ent !== 'number' || isNaN(SET.ent)) SET.ent = 5;
-  SET.ent = Math.min(5, Math.max(0, Math.round(SET.ent)));
+  SET.ent = Math.min(12, Math.max(0, Math.round(SET.ent)));
+  if (typeof SET.lightCol !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(SET.lightCol)) SET.lightCol = '#ff5c3a';
+  if (typeof SET.lightPow !== 'number' || isNaN(SET.lightPow)) SET.lightPow = 1;
+  SET.lightPow = Math.min(2, Math.max(0.3, SET.lightPow));
+  // 实体外观开关：0 = 默认笑魇笑脸，1 = 自己那张图片当纸片实体
+  if (typeof SET.entPaper !== 'number' || isNaN(SET.entPaper)) SET.entPaper = 0;
+  SET.entPaper = SET.entPaper ? 1 : 0;
   var SENS = SET.sens, BRIGHT = SET.bright;
   var QP = {
     low:  { pr: 1.0, fog: 0.046, lamps: 1, bloom: 0.00, det: 0, tex: 0.6 },
@@ -26,7 +32,22 @@
     high: { pr: 1.7, fog: 0.020, lamps: 1, bloom: 1.15, det: 2, tex: 1.0 },
     ultra:{ pr: 2.1, fog: 0.0165, lamps: 1, bloom: 1.55, det: 3, tex: 1.0 }
   };
-  var q = QP[SET.quality] || QP.mid;
+  /* 手机端预算：屏幕只有 400 多 CSS 像素宽，ultra 的像素比纯属白烧 —— 效果留着，成本砍掉 */
+  var MOBILE = isTouch || /Android|iPhone|iPad|iPod|Mobile|HarmonyOS/i.test(navigator.userAgent || '');
+  try { if (/mob=1/.test(location.search)) MOBILE = true; } catch (e) {}
+  var POST_OFF = false;    // 后期整链关掉（跑不动时自动切）
+  function pickQ() {
+    var b = QP[SET.quality] || QP.mid;
+    if (!MOBILE) return b;
+    return {
+      pr: Math.min(b.pr, 1.15),
+      fog: b.fog, lamps: b.lamps,
+      bloom: 0,                      // 手机上不做泛光链（3 个额外全屏 pass，纯烧 GPU）
+      det: Math.min(b.det, 2),
+      tex: Math.min(b.tex, 0.9)
+    };
+  }
+  var q = pickQ();
   function saveSet() { try { localStorage.setItem(KEY, JSON.stringify(SET)); } catch (e) {} }
 
   /* ================= 常量 ================= */
@@ -37,10 +58,11 @@
   var WALL_H = 3.1;
   var SPD_K = 1.60;             // 速度/距离比例放大：整体跑得更快，灯和障碍扑面更猛
   var P_SPD = 5.00 * SPD_K;     // 8.00 m/s
-  var E_SPD = 4.90 * SPD_K;     // 7.84 m/s
+  var E_SPD = 4.38 * SPD_K;     // 7.01 m/s（必须明显慢于玩家 8.00，钻过去就追不上）
+  var E_LAT = 2.6;              // 实体横向速度上限（原来横向是满速斜冲，等于瞬移跟人）
   var E_R = 0.5;
   var P_R = 0.42;
-  var CATCH = 0.95;
+  var CATCH = 0.85;
   var IDLE = 12;
   var WHITE_START = LEN - 24; // 进入白化区
   var WIN_Z = LEN - 10;
@@ -89,7 +111,16 @@
   var renderer, scene, camera, clock;
   var world = null;
   var sun = null, lampLight = null, aheadLight = null, spot = null, fillLight = null;
+  var ambientLight = null, hemiLight = null;
+  // 灯光色 / 灯光强度（设置面板可调）
+  var TINT = new THREE.Color(0xff5c3a), TINT_POW = 1;
+  var LIGHT_N = new THREE.Color(0xa88e84);
+  var DBG_LIGHT = /dbg=1/.test(location.search);
   var entGroup = null, entities = [];
+  /* 自定义实体：把一张图片当成二维纸片实体 */
+  var ENT_MAX = 12;
+  var ENT_URL = '', ENT_NAME = '', ENT_TEX = null, ENT_ASPECT = 1, ENT_PENDING = false;
+  var KEY_ENTIMG = 'xmas3d_run_entimg';
   var rows = [];
   var endGlow = null, windNode = null;
   var fadeFog = { color: null };
@@ -190,45 +221,73 @@
     }
   }
 
-  // 地面：老式医院地砖 + 缝隙 + 血渍 + 湿反光
+  // 地面：老式医院地砖 + 缝隙 + 轻污渍 + 湿反光（比之前干净很多：砖面亮、脏污少）
   function floorTex(sz) {
     var s = sz || 1024, cv = mkCanvas(s), ctx = cv.getContext('2d');
-    ctx.fillStyle = '#1b0f0e'; ctx.fillRect(0, 0, s, s);
+    ctx.fillStyle = '#241312'; ctx.fillRect(0, 0, s, s);
     var N = 4, T = s / N;
     for (var ty = 0; ty < N; ty++) {
       for (var tx = 0; tx < N; tx++) {
         var x0 = tx * T, y0 = ty * T;
-        var l = rnd(0.16, 0.3);
-        ctx.fillStyle = 'rgb(' + Math.round(l * 255 * 1.5) + ',' + Math.round(l * 255 * 0.72) + ',' + Math.round(l * 255 * 0.66) + ')';
+        var l = rnd(0.34, 0.48);
+        ctx.fillStyle = 'rgb(' + Math.round(l * 255 * 1.45) + ',' + Math.round(l * 255 * 0.86) + ',' + Math.round(l * 255 * 0.78) + ')';
         ctx.fillRect(x0 + 3, y0 + 3, T - 6, T - 6);
-        // 砖面颗粒与划痕
-        for (var k = 0; k < 260; k++) {
-          ctx.globalAlpha = rnd(0.03, 0.14);
+        // 砖面颗粒：只留一层很淡的细砂感
+        for (var k = 0; k < 120; k++) {
+          ctx.globalAlpha = rnd(0.02, 0.07);
           ctx.fillStyle = Math.random() > 0.5 ? '#ffffff' : '#000000';
-          ctx.fillRect(x0 + rnd(4, T - 4), y0 + rnd(4, T - 4), rnd(1, 3.4), rnd(1, 3.4));
+          ctx.fillRect(x0 + rnd(4, T - 4), y0 + rnd(4, T - 4), rnd(1, 3), rnd(1, 3));
         }
         ctx.globalAlpha = 1;
-        // 砖角磨损
-        var rg = ctx.createRadialGradient(x0 + T / 2, y0 + T / 2, T * 0.1, x0 + T / 2, y0 + T / 2, T * 0.75);
+        // 砖边轻微磨损（很浅，不要脏成一片）
+        var rg = ctx.createRadialGradient(x0 + T / 2, y0 + T / 2, T * 0.22, x0 + T / 2, y0 + T / 2, T * 0.85);
         rg.addColorStop(0, 'rgba(0,0,0,0)');
-        rg.addColorStop(1, 'rgba(0,0,0,.35)');
+        rg.addColorStop(1, 'rgba(0,0,0,.14)');
         ctx.fillStyle = rg; ctx.fillRect(x0, y0, T, T);
         // 缝
-        ctx.strokeStyle = 'rgba(8,2,2,.85)'; ctx.lineWidth = 3;
-        ctx.strokeRect(x0 + 1.5, y0 + 1.5, T - 3, T - 3);
+        ctx.strokeStyle = 'rgba(12,5,4,.55)'; ctx.lineWidth = 2;
+        ctx.strokeRect(x0 + 1, y0 + 1, T - 2, T - 2);
       }
     }
-    grain(ctx, s, 5200, 0.22);
-    blotch(ctx, s, 22, 'rgba(96,12,8,$A)', 20, 110, 0.08, 0.3);   // 血迹
-    blotch(ctx, s, 30, 'rgba(0,0,0,$A)', 14, 90, 0.06, 0.28);     // 脏污
-    blotch(ctx, s, 14, 'rgba(150,90,60,$A)', 40, 150, 0.05, 0.16); // 干涸液体
-    cracks(ctx, s, 16, 'rgba(10,3,3,.55)', 2);
+    grain(ctx, s, 1600, 0.08);
+    blotch(ctx, s, 7, 'rgba(120,22,12,$A)', 26, 70, 0.04, 0.12);    // 少量淡痕
+    blotch(ctx, s, 10, 'rgba(0,0,0,$A)', 22, 80, 0.03, 0.10);      // 少量浅脏
+    blotch(ctx, s, 5, 'rgba(150,110,80,$A)', 40, 120, 0.03, 0.09); // 干涸痕迹
+    cracks(ctx, s, 5, 'rgba(14,6,4,.32)', 1.2);
     return texOf(cv);
   }
+  // 书架上的书脊：一排高矮不一的旧书（颜色压低，别抢画面）
+  function bookTex(sz) {
+    var s = sz || 512, cv = mkCanvas(s), ctx = cv.getContext('2d');
+    ctx.fillStyle = '#1d100d'; ctx.fillRect(0, 0, s, s);
+    var sp = 0;
+    while (sp < s) {
+      var w = rnd(10, 26);
+      var h = rnd(0.55, 0.94) * s;
+      var hue = [8, 22, 40, 150, 205, 285][(Math.random() * 6) | 0];
+      var sat = rnd(0.18, 0.44) * 100;
+      var lig = rnd(0.17, 0.36) * 100;
+      ctx.fillStyle = 'hsl(' + hue + ',' + Math.round(sat) + '%,' + Math.round(lig) + '%)';
+      ctx.fillRect(sp + 1, s - h, w - 2, h);
+      ctx.fillStyle = 'rgba(255,226,196,.10)';
+      ctx.fillRect(sp + 3, s - h + 7, w - 6, 2);
+      ctx.fillRect(sp + 3, s - h + 13, w - 6, 1.5);
+      ctx.fillStyle = 'rgba(0,0,0,.5)';
+      ctx.fillRect(sp + w - 2, s - h, 2, h);
+      sp += w;
+    }
+    // 上方书缝阴影
+    var g2 = ctx.createLinearGradient(0, 0, 0, s * 0.25);
+    g2.addColorStop(0, 'rgba(0,0,0,.75)'); g2.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g2; ctx.fillRect(0, 0, s, s * 0.25);
+    grain(ctx, s, 800, 0.1);
+    return texOf(cv);
+  }
+
   // 地面粗糙度：亮的=粗糙的干区，暗的=湿滑反光
   function floorRoughTex(sz) {
     var s = sz || 512, cv = mkCanvas(s), ctx = cv.getContext('2d');
-    ctx.fillStyle = '#b9b9b9'; ctx.fillRect(0, 0, s, s);
+    ctx.fillStyle = '#cdcdcd'; ctx.fillRect(0, 0, s, s);
     var N = 4, T = s / N;
     for (var ty = 0; ty < N; ty++) for (var tx = 0; tx < N; tx++) {
       ctx.fillStyle = 'rgba(255,255,255,' + rnd(0.0, 0.25).toFixed(3) + ')';
@@ -540,13 +599,21 @@
         tD: { value: null }, tB: { value: null },
         power: { value: 0 }, bloom: { value: 0 },
         vign: { value: 0.85 }, grain: { value: 0.010 }, chroma: { value: 0.0016 }, gain: { value: 1.0 },
-        retro: { value: 1.0 }, lines: { value: 640.0 }, time: { value: 0 }
+        retro: { value: 1.0 }, lines: { value: 640.0 }, time: { value: 0 },
+        tintH: { value: 0 }, tintA: { value: 1 }
       },
       vertexShader: vs,
       fragmentShader: [
         'precision highp float;',
         'uniform sampler2D tD; uniform sampler2D tB;',
         'uniform float power, bloom, vign, grain, chroma, time, gain, retro, lines;',
+        'uniform float tintH, tintA;',
+        // 色相旋转（绕灰轴）：保持明暗和层次，只把整场色调转到用户选的颜色上
+        'vec3 hueShiftC(vec3 c, float a){',
+        '  const vec3 k = vec3(0.5773502692);',
+        '  float ca = cos(a), sa = sin(a);',
+        '  return c * ca + cross(k, c) * sa + k * dot(k, c) * (1.0 - ca);',
+        '}',
         'varying vec2 vUv;',
         'void main(){',
         '  vec2 d = vUv - vec2(0.5);',
@@ -585,9 +652,13 @@
         '  float rr = length(d) * 1.55;',
         '  float vv = 1.0 - smoothstep(0.45, 1.15, rr);',
         '  col *= mix(1.0, 0.55 + 0.45 * vv, vign);',
+        // —— 抬高黑位：把暗部托起来，画面别一半亮一半死黑
+        '  col = col * 0.93 + 0.05;',
         // —— 颗粒（每帧变化，避免死板）
         '  float g = fract(sin(dot(vUv * 1024.0 + time, vec2(12.9898, 78.233))) * 43758.5453);',
         '  col += (g - 0.5) * grain * (0.30 + 0.85 * max(max(col.r, col.g), col.b));',
+        // —— 灯光颜色：整场色相旋转到最后一步，前面加的光斑/泛光/暗角一起跟着变
+        '  if (tintA > 0.001) col = hueShiftC(col, tintH * tintA);',
         '  gl_FragColor = vec4(max(col, vec3(0.0)), 1.0);',
         '}'
       ].join('\n'),
@@ -619,9 +690,12 @@
   }
 
   // 显式设置视口，避免渲染目标残留视口导致只画半屏
+  // 注意：renderer.setViewport 内部会再乘一次 pixelRatio，所以这里一律换算回 CSS 像素，
+  // 否则高 DPI 手机（pixelRatio 2~3）上画面会被放大成两三倍、只露出左下角一块
   function viewportFor(dst) {
-    if (dst) renderer.setViewport(0, 0, dst.width, dst.height);
-    else renderer.setViewport(0, 0, renderer.domElement.width, renderer.domElement.height);
+    var pr = renderer.getPixelRatio() || 1;
+    if (dst) renderer.setViewport(0, 0, dst.width / pr, dst.height / pr);
+    else renderer.setViewport(0, 0, renderer.domElement.width / pr, renderer.domElement.height / pr);
   }
   // 一个全屏 pass：把 src 贴到 dst（dst 为 null 表示屏幕）
   function passTo(mat, dst) {
@@ -634,9 +708,9 @@
   var _t0 = 0;
   function renderFrame() {
     if (!renderer) return;
-    var wantBlur = BLUR.on && BLUR.mix > 0.008;
-    var wantBloom = BLOOM_K > 0.01;
-    if (!wantBlur && !wantBloom) {
+    var wantBlur = BLUR.on && BLUR.mix > 0.008 && !POST_OFF;
+    var wantBloom = BLOOM_K > 0.01 && !POST_OFF;
+    if (!postReady || !RT.main) {
       renderer.setRenderTarget(null);
       viewportFor(null);
       renderer.render(scene, camera);
@@ -670,7 +744,7 @@
     matComp.uniforms.tB.value = wantBloom ? RT.b1.texture : null;
     matComp.uniforms.power.value = wantBlur ? (BLUR.amt * BLUR.mix * 0.165) : 0;
     matComp.uniforms.bloom.value = wantBloom ? BLOOM_K * 0.16 : 0;
-    matComp.uniforms.vign.value = BLOOM_K > 0.01 ? 0.42 : 0.30;
+    matComp.uniforms.vign.value = BLOOM_K > 0.01 ? 0.20 : 0.14;
     matComp.uniforms.time.value = (_t0 += 0.017) % 100;
     quadScene.children[0].material = matComp;
     renderer.setRenderTarget(null);
@@ -683,11 +757,11 @@
     renderer = new THREE.WebGLRenderer({ canvas: $('c'), antialias: !isTouch && q.pr <= 1.4, powerPreference: 'high-performance' });
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.62 * BRIGHT;
+    renderer.toneMappingExposure = 1.26 * BRIGHT;
     if (renderer.capabilities && renderer.capabilities.maxAnisotropy) renderer.capabilities.maxAnisotropy = 4;
 
     scene = new THREE.Scene();
-    scene.fog = new THREE.FogExp2(0x2a0806, q.fog);
+    scene.fog = new THREE.FogExp2(0x3a1512, q.fog);
     fadeFog.color = scene.fog.color.clone();
 
     camera = new THREE.PerspectiveCamera(SET.fov, window.innerWidth / window.innerHeight, 0.04, 200);
@@ -697,7 +771,7 @@
     applySize();
     initPost();
 
-    var tsz = isTouch ? 768 : 1024;
+    var tsz = MOBILE ? 640 : 1024;
     TEX_FLOOR = floorTex(tsz);
     TEX_FLOOR_R = floorRoughTex(Math.round(tsz * 0.5));
     TEX_WALL = wallTex(tsz);
@@ -717,19 +791,114 @@
     buildHands();
 
     // 光：红调环境 + 三盏跟随光，营造湿反光和体积感
-    scene.add(new THREE.AmbientLight(0x8a3527, 0.78));
-    var hemi = new THREE.HemisphereLight(0x8d2c1e, 0.90);
-    scene.add(hemi);
-    lampLight = new THREE.PointLight(0xff4a28, 6.4, 52, 1.5);
+    ambientLight = new THREE.AmbientLight(0xa88e84, 1.02);
+    scene.add(ambientLight);
+    hemiLight = new THREE.HemisphereLight(0x9a3524, 1.08);
+    scene.add(hemiLight);
+    lampLight = new THREE.PointLight(0xff5c3a, 5.2, 52, 1.5);
     lampLight.position.set(0, 2.5, 4);
     scene.add(lampLight);
-    aheadLight = new THREE.PointLight(0xff3a24, 3.6, 42, 1.5);
+    aheadLight = new THREE.PointLight(0xff5a38, 2.9, 42, 1.5);
     aheadLight.position.set(0, 2.4, 12);
     scene.add(aheadLight);
     // 侧后方的补光：勾出道具边缘，避免死黑
-    fillLight = new THREE.PointLight(0xff6a3a, 2.2, 30, 1.6);
+    fillLight = new THREE.PointLight(0xff6a3a, 3.1, 34, 1.6);
     fillLight.position.set(0, 2.2, -3);
     scene.add(fillLight);
+    applyLightSet();
+  }
+
+  /* 从 #rrggbb 取 sRGB 色相（0~1），不走 three 的色彩空间转换，保证选红色时正好是 0 偏移 */
+  var BASE_HUE = 0.0288;   // 原版红灯 #ff5c3a 的色相
+  function hexHue(hex) {
+    var s = String(hex || '').replace('#', '');
+    if (s.length !== 6) return BASE_HUE;
+    var r = parseInt(s.substr(0, 2), 16) / 255, g = parseInt(s.substr(2, 2), 16) / 255, b = parseInt(s.substr(4, 2), 16) / 255;
+    var mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
+    if (d < 1e-5) return BASE_HUE;
+    var h;
+    if (mx === r) h = ((g - b) / d) % 6;
+    else if (mx === g) h = (b - r) / d + 2;
+    else h = (r - g) / d + 4;
+    h /= 6;
+    if (h < 0) h += 1;
+    return h;
+  }
+
+  /* 灯光颜色 / 强度：把用户选的色涂到环境光、顶灯、光斑、光柱、雾上 */
+  function applyLightSet() {
+    try { TINT.set(SET.lightCol); } catch (e) { TINT.set(0xff5c3a); }
+    TINT_POW = SET.lightPow || 1;
+    var k = 0.6 + 0.4 * TINT_POW;
+    if (ambientLight) {
+      ambientLight.color.copy(TINT).lerp(LIGHT_N, 0.62);
+      ambientLight.intensity = 1.02 * k;
+    }
+    if (hemiLight) {
+      hemiLight.color.copy(TINT).lerp(WHITE_C, 0.14);
+      if (hemiLight.groundColor) hemiLight.groundColor.copy(TINT).multiplyScalar(0.34);
+      hemiLight.intensity = 1.08 * k;
+    }
+    if (lampLight) lampLight.color.copy(TINT).lerp(WHITE_C, 0.16);
+    if (aheadLight) { aheadLight.color.copy(TINT); aheadLight.intensity = 2.9 * TINT_POW; }
+    if (fillLight) { fillLight.color.copy(TINT); fillLight.intensity = 3.1 * TINT_POW; }
+    if (LAMPS.glowMat) LAMPS.glowMat.color.copy(TINT);
+    // 雾直接跟着走，否则远景一直是开局那层枣红
+    if (scene && scene.fog && fadeFog.color) {
+      fadeFog.color.copy(TINT).multiplyScalar(0.16);
+      scene.fog.color.copy(fadeFog.color);
+    }
+    // 合成阶段整体色相旋转（这是「画面真的变色」的关键，光只涂灯是不够的）
+    var _hueShift = (hexHue(SET.lightCol) - BASE_HUE) * Math.PI * 2;
+    if (typeof matComp !== 'undefined' && matComp && matComp.uniforms && matComp.uniforms.tintH) {
+      matComp.uniforms.tintH.value = _hueShift;
+      matComp.uniforms.tintA.value = 1.0;
+    }
+    // 屏幕上的 RUN 大字是 HTML，跟着一起转向
+    try {
+      var _rb = document.getElementById('runBanner');
+      if (_rb) _rb.style.filter = Math.abs(_hueShift) < 0.02 ? 'none' : ('hue-rotate(' + (_hueShift * 180 / Math.PI).toFixed(1) + 'deg)');
+    } catch (e) {}
+    // 已有灯板/光斑/光柱刷成新色
+    if (LAMPS.im && LAMPS.pool) {
+      for (var li = 0; li < LAMPS.zs.length; li++) {
+        LAMPS.im.setColorAt(li, _lampCol.setRGB(1, 0.86, 0.80));
+        LAMPS.pool.setColorAt(li, _lampCol.copy(TINT).multiplyScalar(0.5));
+        if (LAMPS.shaft) {
+          LAMPS.shaft.setColorAt(li * 2, _lampCol.copy(TINT).multiplyScalar(0.42));
+          LAMPS.shaft.setColorAt(li * 2 + 1, _lampCol.copy(TINT).multiplyScalar(0.42));
+        }
+      }
+      if (LAMPS.im.instanceColor) LAMPS.im.instanceColor.needsUpdate = true;
+      if (LAMPS.pool.instanceColor) LAMPS.pool.instanceColor.needsUpdate = true;
+      if (LAMPS.shaft && LAMPS.shaft.instanceColor) LAMPS.shaft.instanceColor.needsUpdate = true;
+    }
+    if (DBG_LIGHT) {
+      try {
+        document.documentElement.setAttribute('data-light',
+          SET.lightCol + '|' + TINT_POW.toFixed(2) + '|lamp:' + (lampLight ? lampLight.color.getHexString() : '-')
+          + '|amb:' + (ambientLight ? ambientLight.color.getHexString() : '-')
+          + '|fog:' + (scene && scene.fog ? scene.fog.color.getHexString() : '-')
+          + '|glow:' + (LAMPS.glowMat ? LAMPS.glowMat.color.getHexString() : '-')
+          + '|tint:' + (matComp && matComp.uniforms && matComp.uniforms.tintH ? (matComp.uniforms.tintH.value.toFixed(3) + ',' + matComp.uniforms.tintA.value) : '-')
+          + '|prog:' + (matComp && matComp.program ? 'ok' : 'none'));
+      } catch (e) {}
+    }
+    // 关卡页上的「灯光」小标题 + 控件回填（面板和关卡页共用同一份设置）
+    try {
+      var _lt = document.getElementById('lightTip');
+      if (_lt) {
+        var _nm = (SET.lightCol === '#ff5c3a') ? '红调' : String(SET.lightCol).toUpperCase();
+        _lt.textContent = _nm + ' · 强度 ' + Math.round(TINT_POW * 100) + '%';
+      }
+      var _lc = document.getElementById('sLightCol'), _lcv = document.getElementById('sLightColV');
+      var _lp = document.getElementById('sLightPow'), _lpv = document.getElementById('sLightPowV');
+      if (_lc && document.activeElement !== _lc) _lc.value = SET.lightCol;
+      if (_lcv) _lcv.textContent = String(SET.lightCol).toUpperCase();
+      if (_lp && document.activeElement !== _lp) _lp.value = Math.round(TINT_POW * 100);
+      if (_lpv) _lpv.textContent = Math.round(TINT_POW * 100) + '%';
+    } catch (e) {}
+    LAMPS.acc = 0;
   }
 
   // 环境反射（等距柱图 → PMREM），给金属/地面一层湿润高光
@@ -811,6 +980,7 @@
   var dustGroup = null;
   function buildDust() {
     var N = (q.det >= 3 ? 1500 : (q.det >= 2 ? 900 : 420));
+    if (MOBILE) N = Math.min(N, 380);
     var pos = new Float32Array(N * 3);
     for (var i = 0; i < N; i++) {
       pos[i * 3] = rnd(-HALF_W + 0.18, HALF_W - 0.18);
@@ -1060,9 +1230,10 @@
     // 牌子周围的红色光晕（朝向玩家，加法混合）
     var glowGeo = new THREE.PlaneGeometry(2.35, 1.40);
     var glowMat = new THREE.MeshBasicMaterial({
-      map: TEX_POOL, color: 0xff3a1e, transparent: true, opacity: 0.30,
+      map: TEX_POOL, color: 0xff4a2e, transparent: true, opacity: 0.18,
       depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false
     });
+    LAMPS.glowMat = glowMat;
     var gIM = new THREE.InstancedMesh(glowGeo, glowMat, i);
     gIM.frustumCulled = false;
     for (var gi = 0; gi < i; gi++) {
@@ -1077,7 +1248,7 @@
     var poolGeo = new THREE.PlaneGeometry(1, 1);
     poolGeo.rotateX(-Math.PI / 2);
     var poolMat = new THREE.MeshBasicMaterial({
-      map: TEX_POOL, color: 0xff4a22, transparent: true, opacity: 0.38,
+      map: TEX_POOL, color: 0xffffff, transparent: true, opacity: 0.24,
       depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide
     });
     var pim = new THREE.InstancedMesh(poolGeo, poolMat, i);
@@ -1100,12 +1271,12 @@
     if (SET.quality !== 'low' && det >= 1) {
       var shGeo = new THREE.PlaneGeometry(1, 1);
       var shMat = new THREE.MeshBasicMaterial({
-        map: TEX_SHAFT, color: 0xff5a30, transparent: true, opacity: 0.12,
+        map: TEX_SHAFT, color: 0xffffff, transparent: true, opacity: 0.055,
         depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false
       });
       var shIM = new THREE.InstancedMesh(shGeo, shMat, i * 2);
       shIM.frustumCulled = false;
-      var sm = new THREE.Matrix4(), ss = new THREE.Vector3(1.35, WALL_H, 1), sq = new THREE.Quaternion(), sp = new THREE.Vector3();
+      var sm = new THREE.Matrix4(), ss = new THREE.Vector3(0.9, WALL_H, 1), sq = new THREE.Quaternion(), sp = new THREE.Vector3();
       for (var si = 0; si < i; si++) {
         sm.compose(sp.set(0, WALL_H / 2, LAMPS.zs[si]), sq, ss);
         shIM.setMatrixAt(si * 2, sm);
@@ -1187,9 +1358,9 @@
   /* ---------- 障碍：病床 / 椅子 / 吊瓶架 / 桌子 ---------- */
   var OB = { meshes: {}, legs: [], slots: 0 };
   var SLOTS_PER_ROW = 18;   // 走廊加宽后每排塞更多道具（原来 12）
-  var TYPE_W = { bed: 2.0, chair: 0.62, stand: 0.56, table: 1.2 };
+  var TYPE_W = { bed: 2.0, chair: 0.62, stand: 0.56, table: 1.2, shelf: 1.34 };
   // 脚下软阴影的大小（x, z）
-  var SHADOW_SIZE = { bed: [2.6, 1.6], chair: [1.0, 1.0], stand: [1.0, 1.0], table: [1.7, 1.35] };
+  var SHADOW_SIZE = { bed: [2.6, 1.6], chair: [1.0, 1.0], stand: [1.0, 1.0], table: [1.7, 1.35], shelf: [1.8, 0.8] };
 
   var PARTS = {
     bed: [
@@ -1262,6 +1433,20 @@
       { m: 'tableLeg', leg: true, pos: [-0.52, 0.35, 0.32], size: [0.055, 0.7, 0.055] },
       { m: 'tableLeg', leg: true, pos: [0.52, 0.35, -0.32], size: [0.055, 0.7, 0.055] },
       { m: 'tableLeg', leg: true, pos: [0.52, 0.35, 0.32], size: [0.055, 0.7, 0.055] }
+    ],
+    // 书架：靠墙立着的旧木书架，三层书脊，顶层还歪着一本
+    shelf: [
+      { m: 'shelfSide', pos: [-0.655, 0.81, 0], size: [0.05, 1.62, 0.38] },
+      { m: 'shelfSide2', pos: [0.655, 0.81, 0], size: [0.05, 1.62, 0.38] },
+      { m: 'shelfBack', pos: [0, 0.81, -0.175], size: [1.27, 1.62, 0.03] },
+      { m: 'shelfTop', pos: [0, 1.628, 0], size: [1.36, 0.04, 0.42] },
+      { m: 'shelfBot', pos: [0, 0.05, 0], size: [1.36, 0.06, 0.42] },
+      { m: 'shelfPlank1', pos: [0, 0.565, 0], size: [1.24, 0.03, 0.36] },
+      { m: 'shelfPlank2', pos: [0, 1.065, 0], size: [1.24, 0.03, 0.36] },
+      { m: 'shelfBooksA', pos: [0, 0.305, 0.03], size: [1.18, 0.45, 0.31] },
+      { m: 'shelfBooksB', pos: [0, 0.815, 0.03], size: [1.18, 0.41, 0.31] },
+      { m: 'shelfBooksC', pos: [0, 1.315, 0.03], size: [1.18, 0.37, 0.31] },
+      { m: 'shelfBookLean', pos: [0.5, 0.30, 0.09], size: [0.17, 0.31, 0.26], rz: 0.3 }
     ]
   };
 
@@ -1286,6 +1471,10 @@
     var poleG = new THREE.CylinderGeometry(0.024, 0.03, 1, 18);
     var baseG = new THREE.CylinderGeometry(0.27, 0.31, 1, 28);
     var wheelG = new THREE.SphereGeometry(0.062, 16, 12);
+    // 书架：旧木 + 一排彩色书脊
+    var woodM = new THREE.MeshStandardMaterial({ color: 0x7a4630, roughness: 0.88, metalness: 0.04, emissive: 0x1e0806, emissiveIntensity: 0.34 });
+    var woodDarkM = new THREE.MeshStandardMaterial({ color: 0x4a2a1e, roughness: 0.92, metalness: 0.03, emissive: 0x140504, emissiveIntensity: 0.3 });
+    var booksM = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.78, metalness: 0.05, emissive: 0x180605, emissiveIntensity: 0.32, map: bookTex(MOBILE ? 256 : 512) });
 
     function mk(geo, mat, cap, isLeg) {
       var im = new THREE.InstancedMesh(geo, mat, Math.max(1, cap));
@@ -1347,6 +1536,17 @@
     OB.meshes.tableBox = mk(unit, quiltM, totalSlots);
     OB.meshes.tablePaper = mk(unit, sheet, totalSlots);
     OB.meshes.tableLeg = mk(unit, metal, legCap, true);
+    OB.meshes.shelfSide = mk(unit, woodM, totalSlots);
+    OB.meshes.shelfSide2 = mk(unit, woodM, totalSlots);
+    OB.meshes.shelfBack = mk(unit, woodDarkM, totalSlots);
+    OB.meshes.shelfTop = mk(unit, woodM, totalSlots);
+    OB.meshes.shelfBot = mk(unit, woodDarkM, totalSlots);
+    OB.meshes.shelfPlank1 = mk(unit, woodM, totalSlots);
+    OB.meshes.shelfPlank2 = mk(unit, woodM, totalSlots);
+    OB.meshes.shelfBooksA = mk(unit, booksM, totalSlots);
+    OB.meshes.shelfBooksB = mk(unit, booksM, totalSlots);
+    OB.meshes.shelfBooksC = mk(unit, booksM, totalSlots);
+    OB.meshes.shelfBookLean = mk(unit, booksM, totalSlots);
 
     // 接触阴影（平铺在道具脚下的软阴影）
     var shGeo = new THREE.PlaneGeometry(1, 1);
@@ -1404,9 +1604,10 @@
     }
   }
 
-  function writeItem(slot, it) {
+  function writeItem(slot, it, gs) {
     var parts = PARTS[it.type], kx = it.kx;
     var c = Math.cos(it.rot), s = Math.sin(it.rot);
+    var g = (gs === undefined) ? 1 : Math.max(0.02, gs);
     var sub = {};
     for (var i = 0; i < parts.length; i++) {
       var p = parts[i];
@@ -1418,12 +1619,12 @@
         sub[p.m] = n + 1;
         idx = slot * 4 + (n < 4 ? n : 3);
       } else idx = slot;
-      var px = p.pos[0] * kx, pz = p.pos[2];
-      setPart(mesh, idx, it.x + px * c + pz * s, p.pos[1], it.z - px * s + pz * c,
-        p.size[0] * kx, p.size[1], p.size[2], it.rot + (p.ry || 0), p.rx || 0, p.rz || 0);
+      var px = p.pos[0] * kx * g, pz = p.pos[2] * g;
+      setPart(mesh, idx, it.x + px * c + pz * s, p.pos[1] * g, it.z - px * s + pz * c,
+        p.size[0] * kx * g, p.size[1] * g, p.size[2] * g, it.rot + (p.ry || 0), p.rx || 0, p.rz || 0);
     }
     var sh = SHADOW_SIZE[it.type] || [1, 1];
-    if (OB.meshes.shadow) setPart(OB.meshes.shadow, slot, it.x, 0.014, it.z, sh[0] * kx, 1, sh[1], it.rot);
+    if (OB.meshes.shadow) setPart(OB.meshes.shadow, slot, it.x, 0.014, it.z, sh[0] * kx * g, 1, Math.max(0.02, sh[1] * g), it.rot);
   }
 
   function pickType(remain) {
@@ -1442,32 +1643,48 @@
     return (Math.random() < 0.5 ? 1 : -1) * rnd(0.7, 2.2);
   }
 
-  function layoutRow(ri) {
+  function layoutRow(ri, gs, fresh) {
     var row = rows[ri];
     if (!row.rects) row.rects = blockRects(row);
-    var rects = row.rects, items = [];
-    for (var b = 0; b < rects.length; b++) {
-      var rc = rects[b], cursor = rc.x1 + 0.02;
-      while (cursor < rc.x2 - 0.2 && items.length < SLOTS_PER_ROW) {
-        var remain = rc.x2 - cursor;
-        var type = pickType(remain);
-        var tw = TYPE_W[type];
-        var w = Math.min(tw * rnd(0.95, 1.1), remain);
-        var kx = w / tw;
-        if (kx < 0.6) break;
-        items.push({
-          type: type,
-          x: cursor + w / 2,
-          z: row.z + rnd(-0.26, 0.26),
-          kx: kx,
-          rot: pickRot(type)
-        });
-        cursor += w * rnd(0.83, 0.95) + rnd(0.01, 0.06);
+    if (fresh || !row.items) {
+      var rects = row.rects, items = [];
+      for (var b = 0; b < rects.length; b++) {
+        var rc = rects[b], cursor = rc.x1 + 0.02, limit = rc.x2 - 0.2;
+        var wallLeft = rc.x1 <= -HALF_W + 0.03, wallRight = rc.x2 >= HALF_W - 0.03;
+        // 先把书架顶到墙边（书脊朝走廊），剩下的宽度再摆病床/桌子这些
+        if ((wallLeft || wallRight) && (rc.x2 - rc.x1) > 2.3 && Math.random() < 0.66) {
+          var sw = TYPE_W.shelf * rnd(0.94, 1.05);
+          var sk = sw / TYPE_W.shelf;
+          if (wallLeft) {
+            items.push({ type: 'shelf', x: rc.x1 + sw / 2 + 0.02, z: row.z + rnd(-0.08, 0.08), kx: sk, rot: rnd(-0.05, 0.05) });
+            cursor = rc.x1 + sw + 0.14;
+          } else {
+            items.push({ type: 'shelf', x: rc.x2 - sw / 2 - 0.02, z: row.z + rnd(-0.08, 0.08), kx: sk, rot: Math.PI + rnd(-0.05, 0.05) });
+            limit = Math.min(limit, rc.x2 - sw - 0.16);
+          }
+        }
+        while (cursor < limit && items.length < SLOTS_PER_ROW) {
+          var remain = limit - cursor;
+          var type = pickType(remain);
+          var tw = TYPE_W[type];
+          var w = Math.min(tw * rnd(0.95, 1.1), remain);
+          var kx = w / tw;
+          if (kx < 0.6) break;
+          items.push({
+            type: type,
+            x: cursor + w / 2,
+            z: row.z + rnd(-0.26, 0.26),
+            kx: kx,
+            rot: pickRot(type)
+          });
+          cursor += w * rnd(0.83, 0.95) + rnd(0.01, 0.06);
+        }
       }
+      row.items = items;
     }
     var base = ri * SLOTS_PER_ROW;
     for (var s = 0; s < SLOTS_PER_ROW; s++) zeroSlot(base + s);
-    for (var k = 0; k < items.length; k++) writeItem(base + k, items[k]);
+    for (var k = 0; k < row.items.length; k++) writeItem(base + k, row.items[k], gs === undefined ? 1 : gs);
     markDirty();
   }
 
@@ -1485,19 +1702,41 @@
     obInit(rows.length * SLOTS_PER_ROW);
     for (var i = 0; i < rows.length; i++) {
       rows[i].rects = blockRects(rows[i]);
-      layoutRow(i);
+      layoutRow(i, 1, true);
     }
   }
 
-  function rowsNearUpdate() {
+  function rowsNearUpdate(dt) {
+    var step = dt || 0.016;
     for (var i = 0; i < rows.length; i++) {
       var r = rows[i];
+      // 变形动画：整排道具先缩小收掉 → 按新缺口重排 → 再挨个弹回原尺寸
+      if (r.animT !== undefined) {
+        r.animT += step;
+        if (r.animPhase === 0) {
+          var k1 = Math.min(1, r.animT / 0.17);
+          layoutRow(i, 1 - k1 * k1);
+          if (k1 >= 1) {
+            r.gap = r.gapT;
+            r.rects = blockRects(r);
+            r.items = null;                 // 按新缺口重新排一遍
+            r.animPhase = 1; r.animT = 0;
+            layoutRow(i, 0.02, true);
+          }
+        } else {
+          var k2 = Math.min(1, r.animT / 0.30);
+          var e2 = 1 - Math.pow(1 - k2, 3); // easeOutCubic
+          layoutRow(i, 0.02 + 0.98 * e2);
+          if (k2 >= 1) { r.animT = undefined; r.animPhase = undefined; r.shifting = false; }
+        }
+        continue;
+      }
       if (!r.shifting) continue;
       var d = r.gapT - r.gap;
       if (Math.abs(d) < 0.02) { r.gap = r.gapT; r.shifting = false; }
       else r.gap += d * 0.16;
       r.rects = blockRects(r);
-      layoutRow(i);
+      layoutRow(i, 1, true);
     }
   }
 
@@ -1818,6 +2057,20 @@
   function makeEntity(scale) {
     var g = new THREE.Group();
     var det = q.det || 0;
+
+    // 自定义纸片实体：开关打开才用图片，关掉就回到默认的笑魇笑脸
+    if (SET.entPaper && ENT_TEX) {
+      var ph = 2.05, pw = Math.max(0.3, Math.min(3.4, ph * (ENT_ASPECT || 1)));
+      var paper = new THREE.Mesh(new THREE.PlaneGeometry(pw, ph), new THREE.MeshBasicMaterial({
+        map: ENT_TEX, transparent: true, opacity: 1, alphaTest: 0.02,
+        side: THREE.DoubleSide, depthWrite: true, toneMapped: false, fog: false
+      }));
+      paper.position.set(0, ph / 2, 0);
+      g.add(paper);
+      g.scale.setScalar(scale);
+      return { group: g, refs: { face: paper, halo: null, paper: true } };
+    }
+
     if (!TEX_SMILER) TEX_SMILER = smilerFaceTex();
 
     // 没有身体：只留一张悬空的自发光笑脸
@@ -1864,16 +2117,197 @@
     made.group.rotation.y = Math.PI;   // 相机在 z 较小一侧朝 +Z 看，笑脸要面向相机
     scene.add(made.group);
     P.x = 0; P.z = 0; P.yaw = 0; P.pitch = 0;
+    // 自定义贴图是异步解码的，加载完再换一张，方便验收
+    if (ENT_URL && !ENT_TEX) {
+      setTimeout(function () {
+        scene.remove(made.group);
+        var m2 = makeEntity(1.0);
+        m2.group.position.set(0, 0, 2.6);
+        m2.group.rotation.y = Math.PI;
+        scene.add(m2.group);
+      }, 800);
+    }
   }
 
   // 并排站位：按数量均匀铺开（1 只居中，5 只保持原来的三点二米跨度）
   function entityOffsets(n) {
     if (n <= 0) return [];
     if (n === 1) return [0];
-    var span = n >= 3 ? 7.40 : 3.60;
-    var out = [];
-    for (var i = 0; i < n; i++) out.push(-span / 2 + span * (i / (n - 1)));
+    // 一排笑脸中间永远留一道 3 m 的缝，缝中心正对 0（玩家出生正好在缝里，之后要跟着缝走）
+    var HOLE = 3.4, GAP = 1.2, gaps = [], i;
+    var holeAt = Math.floor((n - 1) / 2);
+    for (i = 0; i < n - 1; i++) gaps.push(GAP);
+    gaps[holeAt] = HOLE;
+    var total = 0;
+    for (i = 0; i < gaps.length; i++) total += gaps[i];
+    var pos = [], acc = -total / 2;
+    for (i = 0; i < n; i++) { pos.push(acc); if (i < gaps.length) acc += gaps[i]; }
+    var holeC = (pos[holeAt] + pos[holeAt + 1]) / 2;
+    var lim = HALF_W - 0.75, out = [];
+    for (i = 0; i < n; i++) out.push(clamp(pos[i] - holeC, -lim, lim));
     return out;
+  }
+
+  /* ---- 自定义实体贴图：读图 → 缩放 → 存 localStorage → 重建实体 ---- */
+  function refreshEntTex(rebuild) {
+    if (!ENT_URL) {
+      if (ENT_TEX) { try { ENT_TEX.dispose(); } catch (e) {} }
+      ENT_TEX = null; ENT_ASPECT = 1;
+      return;
+    }
+    var img = new Image();
+    img.onload = function () {
+      if (ENT_TEX) { try { ENT_TEX.dispose(); } catch (e) {} }
+      var tx = new THREE.Texture(img);
+      tx.needsUpdate = true;
+      if (THREE.SRGBColorSpace) tx.colorSpace = THREE.SRGBColorSpace;
+      tx.anisotropy = 4;
+      ENT_TEX = tx;
+      ENT_ASPECT = img.width / Math.max(1, img.height);
+      ENT_PENDING = false;
+      if (rebuild && entGroup) buildEntities();
+      try { syncEntSkin(); } catch (e) {}
+    };
+    img.onerror = function () { ENT_TEX = null; ENT_PENDING = false; try { syncEntSkin(); } catch (e) {} };
+    img.src = ENT_URL;
+  }
+
+  function setEntImg(url, name) {
+    ENT_URL = url || '';
+    ENT_NAME = name || '';
+    if (ENT_URL) SET.entPaper = 1;      // 选了图就顺手把开关打开
+    else SET.entPaper = 0;
+    saveSet();
+    try {
+      if (ENT_URL) localStorage.setItem(KEY_ENTIMG, ENT_URL);
+      else localStorage.removeItem(KEY_ENTIMG);
+    } catch (e) {}
+    refreshEntTex(true);
+    syncEntSkin();
+    var nm = $('entImgName');
+    if (nm) nm.textContent = ENT_URL ? ('纸片实体：' + (ENT_NAME || '已选的图片')) : '没选图片 · 用默认的笑魇笑脸';
+    var pk = document.querySelector('.entImgPick');
+    if (pk) pk.classList.toggle('on', !!ENT_URL);
+    buildEntities();
+  }
+
+  /* 实体外观开关（笑魇 / 自定义纸片）的界面同步 */
+  function syncEntSkin() {
+    var skin = $('entSkinBtns');
+    if (skin) {
+      var sb = skin.querySelectorAll('button');
+      for (var i = 0; i < sb.length; i++) {
+        sb[i].classList.toggle('sel', (sb[i].getAttribute('data-skin') === '1') === !!SET.entPaper);
+      }
+    }
+    var tip = $('entTip');
+    if (tip) {
+      tip.textContent = SET.ent <= 0 ? '关掉实体 · 纯逃跑模式'
+        : (SET.ent + ' 只并排压过来' + (SET.entPaper && ENT_TEX ? '（纸片）' : ''));
+    }
+  }
+
+  function bindEntityUI() {
+    try { ENT_URL = localStorage.getItem(KEY_ENTIMG) || ''; } catch (e) { ENT_URL = ''; }
+    if (ENT_URL) { ENT_NAME = '上次用的图片'; refreshEntTex(true); }
+    var btns = $('entBtns'), cus = $('entCustom'), file = $('entImg'), clr = $('entImgClear');
+    function nmInit() {
+      var nm = $('entImgName');
+      if (nm) nm.textContent = ENT_URL ? ('纸片实体：' + (ENT_NAME || '已选的图片')) : '没选图片 · 用默认的笑魇笑脸';
+      var pk = document.querySelector('.entImgPick');
+      if (pk) pk.classList.toggle('on', !!ENT_URL);
+      return true;
+    }
+    nmInit();
+    syncEntSkin();
+    // 实体外观：开 = 用你的图片当纸片；关 = 默认的笑魇笑脸
+    var skin = $('entSkinBtns');
+    if (skin) skin.addEventListener('click', function (e) {
+      var el = e.target && e.target.closest ? e.target.closest('button') : null;
+      if (!el) return;
+      var v = el.getAttribute('data-skin');
+      if (v === '1') {
+        if (!ENT_URL && !ENT_TEX) {
+          toast('先选一张图片，再切到纸片实体');
+          try { if (file) file.click(); } catch (err) {}
+          return;
+        }
+        SET.entPaper = 1;
+      } else {
+        SET.entPaper = 0;
+      }
+      saveSet(); buildEntities(); syncEntSkin();
+      toast(SET.entPaper ? '实体换成你那张纸片了' : '实体换回默认的笑魇笑脸');
+    });
+    if (!btns || !cus) return;
+    var PRESET = [0, 1, 3, 5];
+    var customMode = PRESET.indexOf(SET.ent) < 0;
+
+    function tipEnt() {
+      var el = $('entTip');
+      if (!el) return;
+      el.textContent = SET.ent <= 0 ? '关掉实体 · 纯逃跑模式'
+        : (SET.ent + ' 只并排压过来' + (SET.entPaper && ENT_TEX ? '（纸片）' : ''));
+    }
+    function syncEnt() {
+      var bs = btns.querySelectorAll('button');
+      for (var i = 0; i < bs.length; i++) {
+        var v = bs[i].getAttribute('data-ent');
+        bs[i].classList.toggle('sel', v === 'custom' ? customMode : (!customMode && parseInt(v, 10) === SET.ent));
+      }
+      cus.classList.toggle('show', customMode);
+      cus.value = SET.ent;   // 自定义模式下也要把当前数量回填，别出现「提示写 8、框里还是 5」
+      tipEnt();
+    }
+    function applyEnt(n) {
+      SET.ent = clamp(Math.round(n || 0), 0, ENT_MAX);
+      saveSet(); buildEntities(); syncEnt();
+      toast(SET.ent <= 0 ? '已关闭实体（纯逃跑模式）' : '实体数量：' + SET.ent + ' 只');
+    }
+
+    btns.addEventListener('click', function (e) {
+      var el = e.target && e.target.closest ? e.target.closest('button') : null;
+      if (!el) return;
+      var v = el.getAttribute('data-ent');
+      if (!v) return;
+      if (v === 'custom') { customMode = true; syncEnt(); try { cus.focus(); } catch (err) {} return; }
+      customMode = false;
+      applyEnt(parseInt(v, 10));
+    });
+    cus.addEventListener('input', function () {
+      var n = parseInt(cus.value, 10);
+      if (isNaN(n)) return;
+      SET.ent = clamp(n, 0, ENT_MAX); saveSet(); buildEntities(); tipEnt();
+    });
+    cus.addEventListener('change', function () { applyEnt(parseInt(cus.value, 10)); });
+
+    if (clr) clr.addEventListener('click', function () {
+      setEntImg('', '');
+      toast('已恢复默认的笑魇笑脸');
+    });
+    if (file) file.addEventListener('change', function () {
+      var f = file.files && file.files[0];
+      if (!f) return;
+      var fr = new FileReader();
+      fr.onload = function () {
+        var im = new Image();
+        im.onload = function () {
+          var max = 512, k = Math.min(1, max / Math.max(im.width, im.height));
+          var cw = Math.max(2, Math.round(im.width * k)), ch = Math.max(2, Math.round(im.height * k));
+          var c2 = document.createElement('canvas'); c2.width = cw; c2.height = ch;
+          c2.getContext('2d').drawImage(im, 0, 0, cw, ch);
+          var url = '';
+          try { url = c2.toDataURL('image/png'); } catch (err) { url = im.src; }
+          setEntImg(url, f.name);
+          toast('纸片实体已换上：' + (f.name || '图片'));
+        };
+        im.onerror = function () { toast('这张图片读不出来，换一张试试'); };
+        im.src = fr.result;
+      };
+      fr.readAsDataURL(f);
+      try { file.value = ''; } catch (err) {}
+    });
+    syncEnt();
   }
 
   function buildEntities() {
@@ -1891,7 +2325,7 @@
     var n = SET.ent;
     if (n <= 0) return;
     var offs = entityOffsets(n);
-    var baseZ = (G.running ? P.z : 0) - 20;
+    var baseZ = Math.min(LEN - 40, (G.running ? P.z : 0) + 200);
     for (var i = 0; i < n; i++) {
       var made = makeEntity(rnd(0.98, 1.06));
       var e = {
@@ -2024,10 +2458,10 @@
       LAMPS.fl[k] = Math.max(0, LAMPS.fl[k] - dt);
       var v = LAMPS.fl[k] > 0 ? 0.26 : 1;
       LAMPS.im.setColorAt(k, _lampCol.setRGB(v, v * 0.86, v * 0.80));
-      if (LAMPS.pool) LAMPS.pool.setColorAt(k, _lampCol.setRGB(v * 0.92, v * 0.34, v * 0.22));
+      if (LAMPS.pool) LAMPS.pool.setColorAt(k, _lampCol.copy(TINT).multiplyScalar(v * 0.5));
       if (LAMPS.shaft) {
-        LAMPS.shaft.setColorAt(k * 2, _lampCol.setRGB(v * 0.9, v * 0.36, v * 0.26));
-        LAMPS.shaft.setColorAt(k * 2 + 1, _lampCol.setRGB(v * 0.9, v * 0.36, v * 0.26));
+        LAMPS.shaft.setColorAt(k * 2, _lampCol.copy(TINT).multiplyScalar(v * 0.42));
+        LAMPS.shaft.setColorAt(k * 2 + 1, _lampCol.copy(TINT).multiplyScalar(v * 0.42));
       }
       dirty = true;
     }
@@ -2113,12 +2547,14 @@
     cv.addEventListener('pointerdown', function (e) {
       if (e.pointerType === 'mouse' && !locked) return;
       if (e.pointerType === 'mouse' && locked) { if (look.id === null) look.id = e.pointerId; return; }
-      if (e.clientX < window.innerWidth * 0.45) {
+      // 触控落点：按页面内坐标判断左右半屏（手动横屏时左右会跟着转）
+      var lxp = p2x(e.clientX, e.clientY), lyp = p2y(e.clientX, e.clientY);
+      if (lxp < LW() * 0.45) {
         joy.id = e.pointerId; joy.ox = e.clientX; joy.oy = e.clientY;
         var j = $('joy');
-        j.style.left = (e.clientX - 60) + 'px';
+        j.style.left = (lxp - 60) + 'px';
         j.style.bottom = 'auto';
-        j.style.top = (e.clientY - 60) + 'px';
+        j.style.top = (lyp - 60) + 'px';
         j.classList.add('on');
       } else {
         look.id = e.pointerId; look.x = e.clientX; look.y = e.clientY;
@@ -2133,7 +2569,9 @@
         return;
       }
       if (e.pointerId === joy.id) {
-        var dx = e.clientX - joy.ox, dy = e.clientY - joy.oy;
+        // 屏幕位移先换算成页面内位移，手动横屏才不会被转 90° 带偏
+        var dx = d2x(e.clientX - joy.ox, e.clientY - joy.oy);
+        var dy = d2y(e.clientX - joy.ox, e.clientY - joy.oy);
         var d = Math.sqrt(dx * dx + dy * dy) || 1;
         var mx = 54;
         var k = Math.min(1, d / mx);
@@ -2141,7 +2579,8 @@
         mvF = (-dy / d) * k;
         $('joyKnob').style.transform = 'translate(' + (dx / d * k * 26) + 'px,' + (dy / d * k * 26) + 'px)';
       } else if (e.pointerId === look.id) {
-        var lx = e.clientX - look.x, ly = e.clientY - look.y;
+        var lx = d2x(e.clientX - look.x, e.clientY - look.y);
+        var ly = d2y(e.clientX - look.x, e.clientY - look.y);
         look.x = e.clientX; look.y = e.clientY;
         P.yaw -= lx * 0.0034 * SENS;
         P.pitch = clamp(P.pitch - ly * 0.0034 * SENS, -1.2, 1.2);
@@ -2195,7 +2634,7 @@
     mediaInit();
     G.running = true; G.over = false; G.win = false; G.t = 0; G.phase = 'idle'; G.uiPause = false;
     G.dead = false; G.spec = false; SPEC.miss = 0;
-    MP.peerDead = false; MP.catchLock = false;
+    MP.peerDead = false; MP.peerWin = false; MP.catchLock = false;
     if ($('specBar')) $('specBar').classList.remove('on');
     P.x = 0; P.z = MP.open && MP.role === 'guest' ? -1.8 : 0;
     P.yaw = 0; P.pitch = 0; P.bobT = 0;
@@ -2217,7 +2656,7 @@
         var gm = HALF_W - rows[r].gapW / 2 - 0.35;
         rows[r].gap = rows[r].gapT = rnd(-gm, gm);
         rows[r].rects = blockRects(rows[r]);
-        layoutRow(r);
+        layoutRow(r, 1, true);
       }
     });
     if (scene.fog) { scene.fog.color.copy(fadeFog.color); scene.fog.density = q.fog; }
@@ -2229,8 +2668,11 @@
       for (var l = 0; l < LAMPS.fl.length; l++) LAMPS.fl[l] = 0;
       for (var l2 = 0; l2 < LAMPS.zs.length; l2++) {
         LAMPS.im.setColorAt(l2, _lampCol.setRGB(1, 1, 1));
-        if (LAMPS.pool) LAMPS.pool.setColorAt(l2, _lampCol.setRGB(0.92, 0.34, 0.22));
-        if (LAMPS.shaft) LAMPS.shaft.setColorAt(l2, _lampCol.setRGB(0.9, 0.36, 0.26));
+        if (LAMPS.pool) LAMPS.pool.setColorAt(l2, _lampCol.copy(TINT).multiplyScalar(0.5));
+        if (LAMPS.shaft) {
+          LAMPS.shaft.setColorAt(l2 * 2, _lampCol.copy(TINT).multiplyScalar(0.42));
+          LAMPS.shaft.setColorAt(l2 * 2 + 1, _lampCol.copy(TINT).multiplyScalar(0.42));
+        }
       }
       if (LAMPS.im.instanceColor) LAMPS.im.instanceColor.needsUpdate = true;
       if (LAMPS.pool && LAMPS.pool.instanceColor) LAMPS.pool.instanceColor.needsUpdate = true;
@@ -2281,7 +2723,7 @@
     $('endDesc').innerHTML = desc || (win
       ? ('跑完 ' + LEN + ' m · 用时 ' + Math.floor(secs / 60) + ' 分 ' + (secs % 60) + ' 秒<br>白光吞没了走廊，你活着出来了。')
       : ('只跑了 <b style="color:#ff8a6a">' + Math.floor(ran) + ' m</b> / ' + LEN + ' m · 撑了 ' + secs + ' 秒<br>'
-        + (SET.ent > 0 ? (SET.ent + ' 只笑魇并排压过来，没有地方可以躲。') : '你被走廊里的东西拖走了。')));
+        + (SET.ent > 0 ? (SET.ent + ' 只笑魇并排压过来，你没跟上那道缝。') : '你被走廊里的东西拖走了。')));
     $('end').classList.remove('hide');
   }
 
@@ -2424,6 +2866,7 @@
         }
         rr.gapT = pick;
         rr.shifting = true;
+        rr.animPhase = 0; rr.animT = 0;   // 先缩小收掉，再按新缺口重排、弹回
       }
     }
 
@@ -2475,14 +2918,15 @@
           var peerD = (e.x - MP.peer.x) * (e.x - MP.peer.x) + (e.z - MP.peer.z) * (e.z - MP.peer.z);
           if (G.spec || G.dead || peerD < selfD) { mx = MP.peer.x; mz = MP.peer.z; }
         }
-        // 并排推进：每只守住自己的横向位置，整排一起压向目标
-        var tx = clamp(mx + e.off, -(HALF_W - 0.62), HALF_W - 0.62);
-        var dx = tx - e.x, dz = mz - e.z;
-        var d = Math.sqrt(dx * dx + dz * dz);
-        if (d > 0.001) {
-          e.x += (dx / d) * E_SPD * dt;
-          e.z += (dz / d) * E_SPD * dt;
-        }
+        // 并排推进：整排一边慢慢横扫、一边压向目标，缝的位置会走，得跟着钻
+        var rowC = clamp(1.1 * Math.sin(G.t * 0.9) + 0.22 * mx,
+                         -(HALF_W - 3.7), HALF_W - 3.7);
+        var tx = clamp(rowC + e.off, -(HALF_W - 0.62), HALF_W - 0.62);
+        // 横向有速度上限（不能一帧跟到底）
+        e.x += clamp(tx - e.x, -E_LAT * dt, E_LAT * dt);
+        // 纵向始终全速压过来，不受横向偏差影响
+        var ldz = mz - e.z;
+        e.z += (ldz > 0 ? 1 : -1) * Math.min(Math.abs(ldz), E_SPD * dt);
         e.yaw = Math.atan2(mx - e.x, mz - e.z);
         e.group.rotation.y = e.yaw;
         if (!G.dead && !G.spec) {
@@ -2504,14 +2948,15 @@
     }
     if (caught) playerCaught();
 
-    // 主机判定同伴是否被抓（同伴自己不打这个判定，避免两边不一致）
-    if (MP.open && MP.role === 'host' && !caught && !G.spec && !G.dead && !MP.peerDead && MP.peer.t && !MP.catchLock) {
+    // 主机判定同伴是否被抓 —— 主机是唯一的裁判，所以主机自己躺下观战时也必须继续判
+    if (MP.open && MP.role === 'host' && !MP.peerDead && MP.peer.t && !MP.catchLock && G.phase === 'chase' && !MP.peerWin) {
       var nowT = Date.now();
       if (nowT - MP.peer.t < 2600) {
         for (var pi = 0; pi < entities.length; pi++) {
           var pe = entities[pi];
           var pdx = MP.peer.x - pe.x, pdz = MP.peer.z - pe.z;
-          if (pdx * pdx + pdz * pdz < 1.25 * 1.25) {
+          // 半径放宽到 1.35 m，抵掉一个网络来回的位移差
+          if (pdx * pdx + pdz * pdz < 1.5 * 1.5) {
             mpSend({ t: 'caught' });
             MP.catchLock = true;
             break;
@@ -2561,6 +3006,26 @@
     }
   }
 
+  /* 调试钩子（只在 ?dbg=1 时挂上，正常玩家看不到） */
+  try {
+    if (/dbg=1/.test(location.search)) {
+      window.__dbg = function () {
+        var es = [];
+        for (var i = 0; i < entities.length; i++) es.push([+entities[i].x.toFixed(2), +entities[i].z.toFixed(2)]);
+        return { px: +P.x.toFixed(2), pz: +P.z.toFixed(2), phase: G.phase, dead: !!G.dead, spec: !!G.spec, ents: es };
+      };
+      window.__light = function () {
+        return {
+          col: SET.lightCol, pow: SET.lightPow, paper: !!ENT_TEX,
+          lamp: lampLight ? lampLight.color.getHexString() : '-',
+          amb: ambientLight ? ambientLight.color.getHexString() : '-',
+          fog: (scene && scene.fog) ? scene.fog.color.getHexString() : '-',
+          glow: LAMPS.glowMat ? LAMPS.glowMat.color.getHexString() : '-'
+        };
+      };
+    }
+  } catch (e) {}
+
   function loop() {
     requestAnimationFrame(loop);
     var dt = Math.min(clock.getDelta(), 0.05);
@@ -2571,10 +3036,14 @@
       var fpsNow = PERF.n * 1000 / (Date.now() - PERF.t0);
       if (fpsNow < 27 && PERF.step < 2) {
         PERF.step++;
-        RS = PERF.step === 1 ? 0.78 : 0.6;
+        if (PERF.step === 1) {
+          POST_OFF = true;                 // 第一步：砍掉整屏后期（最省钱）
+          toast(MOBILE ? '手机有点吃力，已切到轻量渲染' : '帧率不足，已切到轻量渲染');
+        } else {
+          RS = 0.72;                       // 第二步：再降一点采样（桌面有效）
+          if (BLUR.on && BLUR.mix > 0.3 && BLUR.amt > 0.2) BLUR.amt = Math.round(BLUR.amt * 7) / 10;
+        }
         applySize();
-        if (BLUR.on && BLUR.mix > 0.3 && BLUR.amt > 0.2) BLUR.amt = Math.round(BLUR.amt * 7) / 10;
-        if (PERF.step === 1) toast('设备有点吃力，已自动降一点分辨率');
       }
       PERF.t0 = Date.now(); PERF.n = 0;
     }
@@ -2594,7 +3063,7 @@
           entities[i].group.position.set(entities[i].x, Math.sin(G.t * 2.2 + entities[i].ph) * 0.03 + 0.02, entities[i].z);
         }
       }
-      rowsNearUpdate();
+      rowsNearUpdate(dt);
       updateHands(dt);
       updateFlicker(dt);
       if (G.slowT > 0) G.slowT = Math.max(0, G.slowT - dt);
@@ -2611,7 +3080,7 @@
     if (fillLight) fillLight.position.set(P.x - Math.sin(P.yaw) * 2.6, 1.9, P.z - Math.cos(P.yaw) * 2.6);
     var nearF = Math.min(1, Math.max(0, P.z / LEN));
     var flick = (LAMPS.dipT > 0) ? (0.35 + Math.random() * 0.5) : 1;
-    lampLight.intensity = (6.4 + 1.3 * nearF) * flick - (LAMPS.dipT > 0 ? 1.6 : 0);
+    lampLight.intensity = ((6.4 + 1.3 * nearF) * flick - (LAMPS.dipT > 0 ? 1.6 : 0)) * TINT_POW;
     if (aheadLight) aheadLight.intensity = 3.6 * flick;
     BLOOM_K = (q.bloom || 0);
     var bTgt = (BLUR.on && G.running && !G.over && P.moving > 0.4) ? 1 : 0;
@@ -2622,17 +3091,18 @@
 
   /* ================= 设置面板 ================= */
   function applySet() {
-    q = QP[SET.quality] || QP.mid;
+    q = pickQ();
     SENS = SET.sens; BRIGHT = SET.bright;
     BLUR.on = SET.blur !== false;
     BLOOM_K = q.bloom || 0;
     if (typeof SET.blurAmt === 'number') BLUR.amt = SET.blurAmt;
     if (renderer) {
       applySize();
-      renderer.toneMappingExposure = 1.62 * BRIGHT;
+      renderer.toneMappingExposure = 1.26 * BRIGHT;
     }
     if (camera) { camera.fov = SET.fov; camera.updateProjectionMatrix(); }
     if (scene && scene.fog && G.white <= 0.01) scene.fog.density = q.fog;
+    applyLightSet();
   }
 
   function bindSettings() {
@@ -2641,7 +3111,7 @@
     var fovV = $('sFovV'), sensV = $('sSensV'), briV = $('sBriV');
     var segB = $('segBlur'), blurS = $('sBlur'), blurV = $('sBlurV');
     var segR = $('segRes');
-    var entS = $('sEnt'), entV = $('sEntV');
+    var lcol = $('sLightCol'), lcolV = $('sLightColV'), lpow = $('sLightPow'), lpowV = $('sLightPowV');
     var LV = { low: '低', mid: '中', high: '高', ultra: '极致' };
     function sync() {
       var bs = segQ.querySelectorAll('button');
@@ -2653,9 +3123,8 @@
         var rs = segR.querySelectorAll('button');
         for (var k = 0; k < rs.length; k++) rs[k].classList.toggle('sel', rs[k].getAttribute('data-v') === SET.res);
       }
-      if (entS && entV) {
-        entS.value = SET.ent; entV.textContent = SET.ent <= 0 ? '关' : SET.ent + ' 只';
-      }
+      if (lcol && lcolV) { lcol.value = SET.lightCol; lcolV.textContent = String(SET.lightCol).toUpperCase(); }
+      if (lpow && lpowV) { lpow.value = Math.round(SET.lightPow * 100); lpowV.textContent = Math.round(SET.lightPow * 100) + '%'; }
       if (segB && blurS && blurV) {
         var bb = segB.querySelectorAll('button');
         for (var j = 0; j < bb.length; j++) bb[j].classList.toggle('sel', bb[j].getAttribute('data-v') === (BLUR.on ? '1' : '0'));
@@ -2698,7 +3167,7 @@
     bri.addEventListener('input', function () {
       SET.bright = parseInt(bri.value, 10) / 100; briV.textContent = Math.round(SET.bright * 100) + '%';
       saveSet(); BRIGHT = SET.bright;
-      if (renderer) renderer.toneMappingExposure = 1.62 * BRIGHT;
+      if (renderer) renderer.toneMappingExposure = 1.26 * BRIGHT;
     });
     if (segB) segB.addEventListener('click', function (e) {
       var v = e.target && e.target.getAttribute && e.target.getAttribute('data-v');
@@ -2713,14 +3182,14 @@
       var NAME = { low: '流畅', mid: '标准', high: '清晰' };
       toast('分辨率已切到「' + (NAME[v] || v) + '」');
     });
-    if (entS) entS.addEventListener('input', function () {
-      SET.ent = parseInt(entS.value, 10);
-      if (isNaN(SET.ent)) SET.ent = 5;
-      SET.ent = Math.min(5, Math.max(0, SET.ent));
-      entV.textContent = SET.ent <= 0 ? '关' : SET.ent + ' 只';
-      saveSet();
-      buildEntities();
-      toast(SET.ent <= 0 ? '已关闭实体（纯逃跑模式）' : '实体数量：' + SET.ent + ' 只');
+    if (lcol) lcol.addEventListener('input', function () {
+      SET.lightCol = lcol.value; saveSet(); applyLightSet();
+      if (lcolV) lcolV.textContent = String(SET.lightCol).toUpperCase();
+    });
+    if (lpow) lpow.addEventListener('input', function () {
+      SET.lightPow = Math.min(2, Math.max(0.3, parseInt(lpow.value, 10) / 100));
+      saveSet(); applyLightSet();
+      if (lpowV) lpowV.textContent = Math.round(SET.lightPow * 100) + '%';
     });
     if (blurS) blurS.addEventListener('input', function () {
       BLUR.amt = parseInt(blurS.value, 10) / 100; SET.blurAmt = BLUR.amt;
@@ -2805,10 +3274,87 @@
     box.addEventListener('pointerdown', function (e) { e.stopPropagation(); });
   }
 
-  /* ================= 横屏 ================= */
+  /* ================= 横屏 / 手动翻转 ================= */
+  // ROT：浏览器不肯横屏（系统锁了自动旋转、WebView 不跟着转）时，把整页转 90° 直接当横屏玩
+  var ROT = false, ROTDIR = 1;   // ROTDIR 1 = 顺转 90°，-1 = 逆转 90°
   function isPortrait() { return window.innerHeight > window.innerWidth; }
+  function LW() { return ROT ? Math.max(2, Math.round(window.innerHeight)) : Math.max(2, Math.round(window.innerWidth)); }
+  function LH() { return ROT ? Math.max(2, Math.round(window.innerWidth)) : Math.max(2, Math.round(window.innerHeight)); }
+  // 屏幕坐标 → 页面内（已旋转）坐标，触控全靠这两个换算
+  function p2x(cx, cy) { return ROT ? (ROTDIR > 0 ? cy : (Math.round(window.innerHeight) - cy)) : cx; }
+  function p2y(cx, cy) { return ROT ? (ROTDIR > 0 ? (Math.round(window.innerWidth) - cx) : cx) : cy; }
+  function d2x(dx, dy) { return ROT ? (ROTDIR > 0 ? dy : -dy) : dx; }
+  function d2y(dx, dy) { return ROT ? (ROTDIR > 0 ? -dx : dx) : dy; }
+
+  function applyStageSize() {
+    var st = $('stage'); if (!st) return;
+    var sw = Math.round(window.innerWidth), sh = Math.round(window.innerHeight);
+    if (ROT) {
+      st.style.width = sh + 'px';
+      st.style.height = sw + 'px';
+      st.style.transform = ROTDIR > 0
+        ? 'translate(' + sw + 'px,0) rotate(90deg)'
+        : 'translate(0,' + sh + 'px) rotate(-90deg)';
+      st.classList.add('rot');
+    } else {
+      st.style.width = '100%';
+      st.style.height = '100%';
+      st.style.transform = 'none';
+      st.classList.remove('rot');
+    }
+  }
+
+  var rotTipT = 0;
+  function setRot(on, dir) {
+    if (dir) ROTDIR = dir;
+    ROT = !!on;
+    applyStageSize();
+    if (renderer) applySize();
+    var b = $('btnRot');
+    if (b) { b.classList.toggle('on', ROT); b.textContent = ROT ? '⟲' : '⟳'; }
+    // 转起来以后，触控残留要清掉，否则摇杆会卡在旧坐标
+    mvF = 0; mvR = 0;
+    if (typeof joy !== 'undefined' && joy) joy.id = null;
+    if (typeof look !== 'undefined' && look) look.id = null;
+    var jy = $('joy'); if (jy) { jy.classList.remove('on'); }
+    var kn = $('joyKnob'); if (kn) kn.style.transform = 'translate(0,0)';
+    var tip = $('rotTip');
+    if (tip) {
+      if (ROT) {
+        tip.textContent = '手动横屏中 · 点 ⟲ 转回竖屏';
+        tip.classList.add('show');
+        clearTimeout(rotTipT);
+        rotTipT = setTimeout(function () { tip.classList.remove('show'); }, 4200);
+      } else tip.classList.remove('show');
+    }
+    checkRotate();
+  }
+
   function checkRotate() {
-    $('rotate').classList.toggle('show', isTouch && isPortrait());
+    var ov = $('rotate');
+    if (ov) ov.classList.toggle('show', isTouch && isPortrait() && !ROT);
+    var b = $('btnRot');
+    if (b) b.classList.toggle('show', isTouch);
+  }
+
+  function bindRotButtons() {
+    var go = $('rotGo');
+    if (go) go.addEventListener('click', function (e) {
+      e.preventDefault(); e.stopPropagation();
+      setRot(true, ROTDIR);
+    });
+    var dr = $('rotDir');
+    if (dr) dr.addEventListener('click', function (e) {
+      e.preventDefault(); e.stopPropagation();
+      ROTDIR = -ROTDIR;
+      applyStageSize();
+      if (renderer) applySize();
+    });
+    var bt = $('btnRot');
+    if (bt) bt.addEventListener('click', function (e) {
+      e.preventDefault(); e.stopPropagation();
+      setRot(!ROT, ROTDIR);
+    });
   }
 
   // 手机端进游戏时尽量把画面锁成横屏（APK 走原生桥；浏览器走全屏 + 方向锁）
@@ -2836,9 +3382,14 @@
   var MAX_BUF = 1920;   // 手机端绘制缓冲最长边上限，超 2048 的机型会只画左半边
   var RS = 1;           // 自适应降采样系数
   var RES_CAP = { low: 1100, mid: 1500, high: 2400 };   // 分辨率档位（绘制缓冲最长边，单位像素）
-  function resCap() { var c = RES_CAP[SET.res] || RES_CAP.high; return isTouch ? Math.min(c, MAX_BUF) : c; }
+  // 手机屏幕只有 400~900 CSS 像素宽，缓冲给太大只是给弱 GPU 加负担
+  var RES_CAP_M = { low: 760, mid: 940, high: 1150 };
+  function resCap() {
+    if (isTouch) return Math.min(RES_CAP_M[SET.res] || RES_CAP_M.high, MAX_BUF);
+    return RES_CAP[SET.res] || RES_CAP.high;
+  }
   function bufRatio() {
-    var w = window.innerWidth, h = window.innerHeight;
+    var w = Math.max(2, Math.round(window.innerWidth)), h = Math.max(2, Math.round(window.innerHeight));
     var r = Math.min(q.pr * RS, window.devicePixelRatio || 1);
     var cap = resCap();
     if (w * r > cap) r = cap / w;
@@ -2849,10 +3400,9 @@
   }
   function applySize() {
     if (!renderer) return;
-    var cvNow = $('c');
-    // 用窗口尺寸而不是画布自身尺寸：画布是 fixed inset:0，两者一致；避免读到旧的内联尺寸卡住不更新
-    var w = Math.max(2, Math.round(window.innerWidth));
-    var h = Math.max(2, Math.round(window.innerHeight));
+    // 用逻辑尺寸（手动横屏时宽高互换），不用窗口原始宽高
+    var w = LW();
+    var h = LH();
     renderer.setPixelRatio(bufRatio());
     renderer.setSize(w, h, false);
     if (camera) { camera.aspect = w / h; camera.updateProjectionMatrix(); }
@@ -2865,6 +3415,13 @@
 
   function onResize() {
     if (!renderer) return;
+    // 手动横屏时窗口可能因地址栏收放而变，先把舞台尺寸与旋转重新算一遍
+    if (ROT) {
+      if (!isPortrait()) { ROT = false; }      // 手机真转过来了，自动退出手动横屏
+      applyStageSize();
+      var b = $('btnRot');
+      if (b) { b.classList.toggle('on', ROT); b.textContent = ROT ? '⟲' : '⟳'; }
+    }
     applySize();
     checkRotate();
   }
@@ -2873,7 +3430,7 @@
   var MP = {
     role: '', pc: null, dc: null, open: false,
     peer: { x: 0, z: 0, yaw: 0, mv: 0, t: 0 },
-    peerE: null, av: null, sendT: 0, peerPh: 'idle', catchLock: false, peerDead: false,
+    peerE: null, av: null, sendT: 0, peerPh: 'idle', catchLock: false, peerDead: false, peerWin: false,
     myName: '无名氏', peerName: '', tagName: ''
   };
   var MP_CFG = {
@@ -2925,7 +3482,7 @@
     mqStop();
     MQ.onMsg = null;
     MP.dc = null; MP.pc = null; MP.open = false;
-    MP.peer.t = 0; MP.peerE = null; MP.catchLock = false; MP.peerDead = false;
+    MP.peer.t = 0; MP.peerE = null; MP.catchLock = false; MP.peerDead = false; MP.peerWin = false;
     G.spec = false; G.dead = false;
     if ($('specBar')) $('specBar').classList.remove('on');
     if (MP.av) MP.av.g.visible = false;
@@ -2969,11 +3526,11 @@
       mpStat('已连接 · 同伴：' + MP.peerName);
     } else if (m.t === 'w') {
       if (typeof m.len === 'number') setLen(m.len);
-      if (typeof m.ent === 'number') { SET.ent = clamp(Math.round(m.ent), 0, 5); saveSet(); }
+      if (typeof m.ent === 'number') { SET.ent = clamp(Math.round(m.ent), 0, ENT_MAX); saveSet(); }
       if (typeof m.seed === 'number') MP.seed = m.seed | 0;
     } else if (m.t === 'go') {
       if (typeof m.len === 'number') setLen(m.len);
-      if (typeof m.ent === 'number') { SET.ent = clamp(Math.round(m.ent), 0, 5); saveSet(); }
+      if (typeof m.ent === 'number') { SET.ent = clamp(Math.round(m.ent), 0, ENT_MAX); saveSet(); }
       startGame(typeof m.seed === 'number' ? m.seed : WORLD_SEED);
       mpStat('主机已开跑 · 跟上');
     } else if (m.t === 's') {
@@ -2996,6 +3553,7 @@
         toast('☠ 同伴 ' + (MP.tagName || '同伴') + ' 被拖走了 —— 只剩你一个，快跑');
       }
     } else if (m.t === 'win') {
+      MP.peerWin = true;
       if (G.spec) endSpectate('同 伴 跑 出 去 了', '他活着跑进白光里了 —— 你被留在走廊里。');
       else if (G.running && !G.over) toast('同伴跑出去了，你还在里面');
     } else if (m.t === 'wantgo') {
@@ -3215,11 +3773,11 @@
     }, 2600);
   }
 
-  // 客人不设置实体数量：一律听主机的
+  // 客人不设置实体数量：一律听主机的（实体设置在走廊长度那一屏）
   function syncEntRow() {
-    var row = $('rowEnt'), hint = $('entHint');
+    var box = $('entBox'), hint = $('entHint');
     var guest = MP.open && MP.role === 'guest';
-    if (row) row.style.display = guest ? 'none' : '';
+    if (box) box.style.display = guest ? 'none' : '';
     if (hint) hint.style.display = guest ? '' : 'none';
   }
 
@@ -3593,7 +4151,10 @@
     bindSettings();
     bindHome();
     bindLen();
+    bindEntityUI();
     bindMP();
+    bindRotButtons();
+    applyStageSize();
 
     // 关卡选择
     var lv = $('lv1');
@@ -3628,6 +4189,8 @@
   if (document.readyState === 'complete' || document.readyState === 'interactive') boot();
   else document.addEventListener('DOMContentLoaded', boot);
 })();
+
+
 
 
 

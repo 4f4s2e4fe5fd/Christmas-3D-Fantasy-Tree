@@ -93,6 +93,22 @@
 
   #fade{position:fixed;inset:0;background:#05070f;opacity:0;pointer-events:none;transition:opacity .35s;z-index:50}
   #fade.on{opacity:1}
+
+  /* 后室板块 */
+  .sect{display:flex;align-items:center;gap:10px;margin:1px 0;font-size:10.5px;letter-spacing:3px;
+    color:rgba(255,190,150,.82);text-transform:uppercase}
+  .sect:before,.sect:after{content:"";flex:1;height:1px;
+    background:linear-gradient(90deg,transparent,rgba(255,150,110,.55),transparent)}
+  .cards2{display:flex;gap:12px}
+  .card.mini{flex:1;min-width:0;flex-direction:column;align-items:flex-start;gap:0;padding:12px 13px}
+  .card.mini .ico{flex:0 0 38px;height:38px;border-radius:11px;font-size:19px;margin:0 0 8px}
+  .card.mini b{font-size:14px;letter-spacing:.4px}
+  .card.mini .desc{margin-top:4px;font-size:10px;line-height:1.5}
+  .card.mini .arrow{display:none}
+  .card.c4 .glow{background:radial-gradient(circle,#ffd84a,transparent 70%);opacity:.62}
+  .card.c4{border-color:rgba(255,205,90,.30)}
+  .card.c4 .ico{background:linear-gradient(160deg,rgba(255,214,90,.22),rgba(120,90,10,.14));
+    border-color:rgba(255,205,90,.28);box-shadow:inset 0 0 18px rgba(255,196,70,.18)}
 </style>
 </head>
 <body>
@@ -108,7 +124,7 @@
     <div id="logo">
       <div class="l1">Merry Christmas</div>
       <h1>圣诞 3D 奇幻夜</h1>
-      <p>两个世界 · 选一个进去过圣诞</p>
+      <p>圣诞与后室 · 选一个进去</p>
     </div>
 
     <div id="cards">
@@ -132,6 +148,17 @@
         </div>
         <div class="arrow">›</div>
       </div>
+
+      <div class="sect">后 室 · THE BACKROOMS</div>
+
+      <div class="cards2">
+        <div class="card mini c3" data-go="run.html">
+          <div class="glow"></div>
+          <div class="ico">🟥</div>
+          <b>Level ! · 红灯走廊</b>
+          <div class="desc">红灯走廊 · 整排笑魇追你 · 可联机</div>
+        </div>
+      </div>
     </div>
 
     <div id="bottom">
@@ -140,7 +167,7 @@
           <button data-v="low">低</button><button data-v="mid">中</button><button data-v="high">高</button><button data-v="ultra">极致</button>
         </div>
       </div>
-      <div class="foot">v4.0 · <b>建议开启硬件加速</b> · 手机竖屏玩树 / 横屏玩追逐（含后室 Level !）</div>
+      <div class="foot">v4.1 · <b>建议开启硬件加速</b> · 手机竖屏玩树 / 横屏玩追逐与后室（Level !）</div>
     </div>
   </div>
 
