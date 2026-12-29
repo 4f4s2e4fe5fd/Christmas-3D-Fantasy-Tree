@@ -2206,23 +2206,8 @@
     resetGame();
     G.running = false;
 
-    // 模式选择：迷失森林 / 后室 Level !
+    // 本页只剩「迷失森林」一个模式（后室 Level ! 已从本页移除，改由主页「红灯走廊」独立入口 run.html 进入）
     var mode = 'forest';
-    var modeBtns = document.querySelectorAll('#pickMode button');
-    for (var mi = 0; mi < modeBtns.length; mi++) {
-      modeBtns[mi].addEventListener('click', function () {
-        for (var mk = 0; mk < modeBtns.length; mk++) modeBtns[mk].classList.remove('sel');
-        this.classList.add('sel');
-        mode = this.getAttribute('data-m');
-        $('startTitle').textContent = mode === 'backroom' ? '追逐战 · 后室 Level !' : '追逐战 · 迷失森林';
-        $('modeTip').style.display = mode === 'backroom' ? 'block' : 'none';
-        var hide = mode === 'backroom' ? 'none' : '';
-        $('pForest').style.display = hide;
-        $('pickBox').style.display = hide;
-        $('pCtrl').style.display = hide;
-        $('btnStart').textContent = mode === 'backroom' ? '进入 Level !' : '开 始';
-      });
-    }
     // 礼盒数量选择
     var pickBtns = document.querySelectorAll('#pickN button');
     for (var i = 0; i < pickBtns.length; i++) {
@@ -2234,7 +2219,6 @@
     }
 
     $('btnStart').addEventListener('click', function () {
-      if (mode === 'backroom') { location.href = 'run.html'; return; }
       sfx.init();
       mediaInit();
       setBgm('normal', true);

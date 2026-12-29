@@ -4164,9 +4164,9 @@
       setTimeout(function () { if (!$('start').classList.contains('hide')) startGame(); }, 160);
     });
     $('btnStart').addEventListener('click', function () { lockLandscape(); startGame(); });
-    $('btnBack').addEventListener('click', function () { location.href = 'chase.html'; });
+    $('btnBack').addEventListener('click', function () { location.href = 'index.html'; });
     $('btnRetry').addEventListener('click', function () { startGame(); });
-    $('btnMenu').addEventListener('click', function () { location.href = 'chase.html'; });
+    $('btnMenu').addEventListener('click', function () { location.href = 'index.html'; });
 
     $('stateChip').className = 'idle';
     checkRotate();

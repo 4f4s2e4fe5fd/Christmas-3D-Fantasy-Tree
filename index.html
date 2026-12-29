@@ -4,12 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="theme-color" content="#0b0d0f">
-<title>圣诞 3D 奇幻夜</title>
+<title>混游</title>
 <style>
   :root {
     color-scheme: dark;
     --ink: #0b0d0f; --ink-2: #14181b; --bone: #e8e4da; --bone-dim: rgba(232, 228, 218, .64); --bone-faint: rgba(232, 228, 218, .24);
     --signal: #ffb347; --signal-hot: #ffc977; --rust: #d2622a; --steel: #8d9aa3; --alarm: #ff5a40;
+    --fest: #ff5a3c;
     --line: rgba(232, 228, 218, .2); --plate: rgba(11, 13, 15, .6); --plate-solid: rgba(11, 13, 15, .9);
     --f-display: 'Big Shoulders Display', 'Bahnschrift SemiBold Condensed', 'Bahnschrift', 'Impact', 'Haettenschweiler', 'Arial Narrow', 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif;
     --f-label: 'Barlow Condensed', 'Bahnschrift', 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
@@ -27,39 +28,39 @@
   button::-moz-focus-inner { border: 0; }
   html, body { width: 100%; height: 100%; overflow: hidden; background: var(--ink); color: var(--bone);
     font-family: var(--f-label);
-    -webkit-user-select: none; user-select: none; overscroll-behavior: none; }
+    -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; overscroll-behavior: none; }
 
   /* ============ 舞台：默认铺满；强制横屏时整页在舞台里转 90° ============ */
   #stage { position: fixed; left: 0; top: 0; width: 100%; height: 100%; transform-origin: 0 0; overflow: hidden; background: var(--ink); }
   #stage.rot { will-change: transform; }
 
-  /* ============ 场景：雪夜天幕（作为标题卡的背景画面） ============ */
-  #scene { position: absolute; inset: 0;
-    background: radial-gradient(ellipse 120% 72% at 78% -8%, #16263c 0%, #0a121e 42%, #07090c 100%); overflow: hidden; }
+  /* ============ 场景：跨年夜空（烟花 + 港区剪影，作为标题卡的背景画面） ============ */
+  #scene { position: absolute; inset: 0; overflow: hidden;
+    background:
+      radial-gradient(ellipse 70% 42% at 86% 62%, rgba(255, 96, 62, .16) 0%, rgba(255, 96, 62, 0) 70%),
+      radial-gradient(ellipse 120% 72% at 78% -8%, #241b3c 0%, #120e20 42%, #07070b 100%); }
   #scene .moon { position: absolute; top: 5%; right: 8%; width: 38px; height: 38px; border-radius: 50%; opacity: .92;
-    background: radial-gradient(circle at 36% 32%, #f4f2ec, #d9d4c6 55%, #96938a);
-    box-shadow: 0 0 34px rgba(232, 228, 218, .38), 0 0 110px rgba(170, 190, 220, .22); }
+    background: radial-gradient(circle at 36% 32%, #fff6e4, #ecd9b8 55%, #9d8e7c);
+    box-shadow: 0 0 34px rgba(255, 214, 150, .42), 0 0 110px rgba(255, 150, 110, .2); }
   #stars { position: absolute; inset: 0; }
   .star { position: absolute; width: 2px; height: 2px; border-radius: 50%; background: var(--bone); opacity: .8;
     box-shadow: 0 0 6px rgba(232, 228, 218, .7); animation: tw 3s ease-in-out infinite; }
   @keyframes tw { 0%, 100% { opacity: .2; transform: scale(.7); } 50% { opacity: 1; transform: scale(1.15); } }
+  /* 跨年烟花画布 */
+  #fw { position: absolute; inset: 0; width: 100%; height: 100%; display: block; pointer-events: none; }
   /* 港区远处的暖光（灯塔 / 龙门吊灯带）与地平线雾 */
   #scene .glowline { position: absolute; right: -6%; bottom: 18%; width: 64%; height: 30%;
-    background: radial-gradient(ellipse 50% 46% at 70% 70%, rgba(255, 150, 60, .20), transparent 72%); pointer-events: none; }
+    background: radial-gradient(ellipse 50% 46% at 70% 70%, rgba(255, 132, 72, .24), transparent 72%); pointer-events: none; }
   .ridge { position: absolute; left: -6%; right: -6%; bottom: 0; height: 36%;
-    background: linear-gradient(180deg, #0a1119, #06080b);
+    background: linear-gradient(180deg, #0d101c, #06070b);
     clip-path: polygon(0% 62%,9% 44%,17% 58%,26% 36%,34% 55%,44% 30%,55% 54%,64% 40%,73% 57%,83% 38%,92% 56%,100% 46%,100% 100%,0% 100%); }
   .ridge2 { position: absolute; left: -6%; right: -6%; bottom: 0; height: 25%;
-    background: linear-gradient(180deg, #0d1722, #070a0d); opacity: .96;
+    background: linear-gradient(180deg, #131426, #08080d); opacity: .96;
     clip-path: polygon(0% 66%,8% 50%,18% 64%,28% 44%,38% 62%,48% 42%,58% 62%,68% 46%,78% 63%,88% 48%,100% 62%,100% 100%,0% 100%); }
-  #snow { position: absolute; inset: 0; pointer-events: none; overflow: hidden; z-index: 1; }
-  .fl { position: absolute; top: -8vh; border-radius: 50%; background: var(--bone); opacity: .7;
-    filter: blur(.3px); animation: fall linear infinite; }
-  @keyframes fall { 0% { transform: translate3d(0,-10vh,0) rotate(0); } 100% { transform: translate3d(var(--dx,20px),112vh,0) rotate(220deg); } }
   /* 标题左侧阅读用的暗角遮罩 —— 场景仍是画面本身 */
   #scene .veil { position: absolute; inset: 0;
-    background: linear-gradient(90deg, rgba(6, 8, 10, .90) 0%, rgba(6, 8, 10, .62) 40%, rgba(6, 8, 10, .10) 78%),
-                linear-gradient(0deg, rgba(6, 8, 10, .86) 0%, rgba(6, 8, 10, .20) 46%, rgba(6, 8, 10, 0) 70%); }
+    background: linear-gradient(90deg, rgba(8, 7, 12, .92) 0%, rgba(8, 7, 12, .66) 38%, rgba(8, 7, 12, .05) 76%),
+                linear-gradient(0deg, rgba(8, 7, 12, .84) 0%, rgba(8, 7, 12, .18) 44%, rgba(8, 7, 12, 0) 68%); }
 
   /* ============ 电影黑边（Saltline 式上下遮幅） ============ */
   .m-bars { position: absolute; left: 0; right: 0; top: 0; bottom: 0; pointer-events: none; z-index: 30; }
@@ -78,10 +79,17 @@
   .m-tag { font: 900 15px/1 var(--f-display); letter-spacing: .06em; color: var(--ink); background: var(--signal); padding: 4px 7px 3px; }
   .eb-dim { color: var(--bone-dim); }
   .eb-steel { color: var(--steel); letter-spacing: .14em; }
+  .eb-cd { color: var(--signal); letter-spacing: .14em; white-space: nowrap; }
 
-  .m-word { font: 900 clamp(38px, min(11.4vw, 14.6vh), 150px)/.88 var(--f-display); letter-spacing: .05em; margin: clamp(8px, 1.7vh, 16px) 0 clamp(9px, 1.9vh, 17px) -.02em;
-    color: var(--bone); white-space: nowrap; text-shadow: 0 2px 30px rgba(0, 0, 0, .55); }
+  /* 标题（长按 1 秒解锁彩蛋） */
+  .m-word { font: 900 clamp(38px, min(11.4vw, 14.6vh), 150px)/.88 var(--f-display); letter-spacing: .05em; margin: clamp(8px, 1.7vh, 16px) 0 6px -.02em;
+    color: var(--bone); white-space: nowrap; text-shadow: 0 2px 30px rgba(0, 0, 0, .55); cursor: default; -webkit-touch-callout: none; }
   .m-word span { color: var(--signal); }
+  /* 长按进度条 */
+  .holdbar { width: min(220px, 46vw); height: 3px; margin: 0 0 9px; background: rgba(232, 228, 218, .16); overflow: hidden; }
+  .holdbar i { display: block; width: 100%; height: 100%; background: var(--signal); transform-origin: 0 50%; transform: scaleX(0); transition: transform .16s ease-out; }
+  body.holding .holdbar i { transform: scaleX(1); transition: transform 1s linear; }
+  .holdbar.done i { transform: scaleX(1); transition: none; opacity: .5; }
 
   .m-premise { position: relative; padding-top: clamp(10px, 1.7vh, 14px); border-top: 1px solid var(--line);
     font: 600 clamp(14px, 1.35vw, 18px)/1.45 var(--f-label); letter-spacing: .04em; color: rgba(232, 228, 218, .9); max-width: 44em; }
@@ -115,6 +123,23 @@
   .entry.primary .e-desc { color: rgba(11, 13, 15, .76); }
   .entry.primary .e-go { color: var(--ink); border-left-color: rgba(11, 13, 15, .28); }
   .entry.primary:hover .e-go { color: var(--ink); background: rgba(11, 13, 15, .10); }
+
+  /* ============ 彩蛋（长按标题解锁）：圣诞树 / 迷失森林 ============ */
+  #eggs { max-width: 720px; }
+  #eggs[hidden] { display: none !important; }
+  .egg-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-top: clamp(12px, 2vh, 20px); padding: 7px 2px 6px;
+    border-top: 1px dashed rgba(255, 179, 71, .45);
+    font: 600 11px/1.2 var(--f-label); letter-spacing: .22em; color: var(--signal); text-transform: uppercase; }
+  .egg-head em { font-style: normal; color: var(--bone-dim); letter-spacing: .1em; font-size: 10.5px; white-space: nowrap; }
+  .entries.eggs { margin-top: 4px; }
+  #eggs.pop { animation: eggin .4s cubic-bezier(.2, .8, .3, 1) both; }
+  @keyframes eggin { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+  .entry.egg { background: rgba(26, 15, 12, .62); border-color: rgba(255, 179, 71, .42); }
+  .entry.egg:hover { border-color: var(--signal); background: rgba(255, 179, 71, .14); }
+  .entry.egg .e-idx { color: var(--signal); }
+  .entry.egg .e-head em { color: var(--signal); opacity: .85; }
+  .entry.egg .e-go { color: rgba(255, 179, 71, .55); }
+  .entry.egg:hover .e-go { color: var(--signal); }
 
   /* ============ 画质（Saltline .seg） ============ */
   .qbar { display: flex; align-items: center; gap: 14px; margin-top: clamp(11px, 1.8vh, 18px); max-width: 720px; flex-wrap: wrap; }
@@ -160,7 +185,7 @@
 
   /* 窄屏 / 竖屏手机微调 */
   @media (max-width: 760px) {
-    #scene .veil { background: linear-gradient(180deg, rgba(6, 8, 10, .58) 0%, rgba(6, 8, 10, .74) 42%, rgba(6, 8, 10, .94) 100%); }
+    #scene .veil { background: linear-gradient(180deg, rgba(8, 7, 12, .58) 0%, rgba(8, 7, 12, .74) 42%, rgba(8, 7, 12, .94) 100%); }
     #wrap { padding-left: max(16px, var(--sal)); padding-right: max(16px, var(--sar)); }
     .m-word { font-size: clamp(36px, 11.8vw, 96px); }
     .m-premise { font-size: 14.5px; }
@@ -175,7 +200,8 @@
   @media (max-height: 620px) and (min-width: 760px) { #wrap { padding-top: calc(var(--bar) + var(--sat) + 8px); padding-bottom: calc(var(--bar) + var(--sab) + 10px); } }
   @media (max-height: 520px) and (orientation: landscape) {
     #wrap { justify-content: flex-start; padding-top: calc(var(--bar) + var(--sat) + 10px); padding-bottom: calc(var(--bar) + var(--sab) + 10px); }
-    .m-word { font-size: clamp(34px, 9.6vh, 74px); margin: 6px 0 8px; }
+    .m-word { font-size: clamp(34px, 9.6vh, 74px); margin: 6px 0 4px; }
+    .holdbar { margin-bottom: 6px; }
     .m-premise { font-size: 13px; padding-top: 9px; }
     .entries { margin-top: 10px; gap: 6px; }
     .e-main { padding: 5px 10px; }
@@ -184,12 +210,24 @@
     .m-note { margin-top: 8px; }
   }
 
+  /* 彩蛋解锁后收紧一点间距，保证桌面 1280×720 也一屏放下 */
+  body.eggopen .m-premise { padding-top: 9px; }
+  body.eggopen .entries { margin-top: 10px; }
+  body.eggopen .egg-head { margin-top: 10px; padding: 6px 2px 5px; }
+  body.eggopen .qbar { margin-top: 10px; }
+  body.eggopen .m-note { display: none; }
+  body.eggopen #wrap { padding-bottom: calc(var(--bar) + var(--sab) + 14px); }
+
   /* ============ 强制横屏（整页 CSS 旋转 90°，窗口本身还是竖的，按旋转后的横幅排版） ============ */
   body.rotl { --bar: 12px; --sat: 0px; --sab: 0px; }
   body.rotl .legend { display: none; }
   body.rotl .title-main { max-width: none; }
   body.rotl #wrap { justify-content: flex-start; padding: 10px 20px 14px; }
-  body.rotl .m-word { font-size: clamp(40px, 9.4vh, 96px); margin: 6px 0 7px; }
+  body.rotl.eggopen #wrap { padding: 8px 20px 8px; }
+  body.rotl.eggopen .m-premise { display: none; }
+  body.rotl.eggopen .m-word { margin: 4px 0 2px; }
+  body.rotl .m-word { font-size: clamp(40px, 9.4vh, 96px); margin: 6px 0 4px; }
+  body.rotl .holdbar { margin-bottom: 6px; }
   body.rotl .e-desc { display: none; }
   body.rotl #btnRot, body.rotl #btnDir { top: 10px; }
   body.rotl #btnRot { right: 12px; }
@@ -200,10 +238,14 @@
     body.rotl #wrap { padding: 16px 18px 12px; }
     body.rotl .eyebrow { font-size: 11px; gap: 4px 10px; }
     body.rotl .m-tag { font-size: 13px; padding: 3px 6px 2px; }
-    body.rotl .eb-steel { display: none; }
-    body.rotl .m-word { font-size: clamp(40px, 8.8vh, 64px); margin: 12px 0 7px; }
+    body.rotl .eb-steel, body.rotl .eb-cd { display: none; }
+    body.rotl .m-word { font-size: clamp(40px, 8.8vh, 64px); margin: 12px 0 4px; }
+    body.rotl .holdbar { margin-bottom: 6px; }
     body.rotl .m-premise { font-size: 12.5px; padding-top: 7px; line-height: 1.35; max-width: none; }
     body.rotl .entries { margin-top: 8px; gap: 5px; max-width: none; }
+    body.rotl #eggs { max-width: none; }
+    body.rotl .egg-head { display: none; }
+    body.rotl .entries.eggs { margin-top: 5px; }
     body.rotl .e-main { padding: 5px 12px 4px; }
     body.rotl .e-head b { font-size: 18px; }
     body.rotl .e-head em { font-size: 10.5px; }
@@ -221,46 +263,30 @@
   <div id="scene">
     <div class="moon"></div>
     <div id="stars"></div>
+    <canvas id="fw" aria-hidden="true"></canvas>
     <div class="glowline"></div>
     <div class="ridge"></div>
     <div class="ridge2"></div>
     <div class="veil"></div>
   </div>
-  <div id="snow"></div>
   <div class="m-bars"><i></i><i></i></div>
 
   <div id="wrap">
     <div class="stage">
       <div class="title-main">
         <div class="eyebrow">
-          <span class="m-tag">X3D</span>
-          <span>圣诞 3D 奇幻夜 · 多模式合集</span>
-          <span class="eb-steel">Snowline Terminal · 12.25</span>
+          <span class="m-tag">2027</span>
+          <span>混游 · 跨年合集</span>
+          <span class="eb-steel">New Year · 01.01</span>
+          <span class="eb-cd" id="cd"></span>
         </div>
-        <h1 class="m-word">圣诞<span>3D</span>奇幻夜</h1>
-        <p class="m-premise">雪松林里有东西在找你，圣诞树在等雪球，后室的灯一直亮着。选一个进去。</p>
+        <h1 class="m-word" id="titleWord">混<span>游</span></h1>
+        <div class="holdbar" id="holdBar" aria-hidden="true"><i></i></div>
+        <p class="m-premise">码头的探照灯还亮着，红灯走廊的日光灯也没有要灭的意思。烟花升空之前，挑一个进去。</p>
 
         <div class="entries">
-          <button class="entry primary" data-go="tree.html" data-key="1">
+          <button class="entry primary" data-go="run.html" data-key="1">
             <span class="e-idx">01</span>
-            <span class="e-main">
-              <span class="e-head"><b>圣诞 3D 奇幻树</b><em>竖屏 · 单人</em></span>
-              <span class="e-desc">丢雪球砸树 · 点礼盒开惊喜 · 长按星星看灯光秀（点空地也能玩）</span>
-            </span>
-            <span class="e-go">进入</span>
-          </button>
-
-          <button class="entry" data-go="chase.html" data-key="2">
-            <span class="e-idx">02</span>
-            <span class="e-main">
-              <span class="e-head"><b>追逐战 · 迷失森林</b><em>横屏 · 第一人称</em></span>
-              <span class="e-desc">第一人称逃出雪松林：带头灯的圣诞树在找你，集齐礼盒才能离开</span>
-            </span>
-            <span class="e-go">进入</span>
-          </button>
-
-          <button class="entry" data-go="run.html" data-key="3">
-            <span class="e-idx">03</span>
             <span class="e-main">
               <span class="e-head"><b>Level ! · 红灯走廊</b><em>横屏 · 后室 · 可联机</em></span>
               <span class="e-desc">红灯走廊 · 整排笑魇追你 · 可双人联机</span>
@@ -268,14 +294,37 @@
             <span class="e-go">进入</span>
           </button>
 
-          <button class="entry" data-go="saltline.html" data-key="4">
-            <span class="e-idx">04</span>
+          <button class="entry" data-go="saltline.html" data-key="2">
+            <span class="e-idx">02</span>
             <span class="e-main">
               <span class="e-head"><b>SALTLINE · 盐线港口</b><em>横屏 · 多人对战 · 中文</em></span>
               <span class="e-desc">团队对战 / 自由混战：房主建房间、输房间码加入，最多 8 名干员；原合作突入仍在入口里</span>
             </span>
             <span class="e-go">进入</span>
           </button>
+        </div>
+
+        <div id="eggs" hidden>
+          <div class="egg-head"><span>✦ 彩蛋 · 圣诞旧梦</span><em>长按标题可收起</em></div>
+          <div class="entries eggs">
+            <button class="entry egg" data-go="tree.html" data-key="3">
+              <span class="e-idx">E1</span>
+              <span class="e-main">
+                <span class="e-head"><b>圣诞 3D 奇幻树</b><em>彩蛋 · 竖屏 · 单人</em></span>
+                <span class="e-desc">丢雪球砸树 · 点礼盒开惊喜 · 长按星星看灯光秀（点空地也能玩）</span>
+              </span>
+              <span class="e-go">进入</span>
+            </button>
+
+            <button class="entry egg" data-go="chase.html" data-key="4">
+              <span class="e-idx">E2</span>
+              <span class="e-main">
+                <span class="e-head"><b>追逐战 · 迷失森林</b><em>彩蛋 · 横屏 · 第一人称</em></span>
+                <span class="e-desc">第一人称逃出雪松林：带头灯的圣诞树在找你，集齐礼盒才能离开</span>
+              </span>
+              <span class="e-go">进入</span>
+            </button>
+          </div>
         </div>
 
         <div class="qbar">
@@ -285,17 +334,17 @@
           </div>
         </div>
 
-        <p class="m-note">全部内容可离线运行 · 设置保存在本机浏览器 · 手机端主界面强制横屏，点右上角 ⟳ 可转回竖屏、⇄ 换方向 · v5.10</p>
+        <p class="m-note">全部内容可离线运行 · 设置保存在本机浏览器 · 手机端主界面强制横屏，点右上角 ⟳ 可转回竖屏、⇄ 换方向 · 长按标题有彩蛋 · v5.13</p>
       </div>
 
       <aside class="legend" aria-label="快捷键">
         <div>
-          <span><kbd>1</kbd>奇幻树</span><span><kbd>2</kbd>迷失森林</span><span><kbd>3</kbd>红灯走廊</span><span><kbd>4</kbd>盐线港口</span>
+          <span><kbd>1</kbd>红灯走廊</span><span><kbd>2</kbd>盐线港口</span><span><kbd>3</kbd>奇幻树</span><span><kbd>4</kbd>迷失森林</span>
         </div>
         <div>
-          <span><kbd>Tab</kbd>切换画质</span><span><kbd>Enter</kbd>进入选中项</span>
+          <span><kbd>长按标题</kbd>彩蛋</span><span><kbd>Tab</kbd>切换画质</span><span><kbd>Enter</kbd>进入选中项</span>
         </div>
-        <div class="lg-touch"><em>触控</em><span>点模式条直接进入</span><span>主界面强制横屏，⟳ 可切回竖屏</span></div>
+        <div class="lg-touch"><em>触控</em><span>点模式条直接进入</span><span>长按标题 1 秒解锁彩蛋</span><span>主界面强制横屏，⟳ 可切回竖屏</span></div>
       </aside>
     </div>
   </div>
@@ -363,7 +412,7 @@
       showTip('已强制横屏 · 点 ⟳ 转回竖屏 · ⇄ 换方向', 4200);
     }
   }
-  function onResize() { applyStageSize(); syncRotate(); }
+  function onResize() { applyStageSize(); syncRotate(); if (typeof fwResize === 'function') fwResize(); }
   var br = document.getElementById('btnRot');
   if (br) br.addEventListener('click', function (e) {
     e.preventDefault(); e.stopPropagation();
@@ -386,7 +435,7 @@
   if (nativeAsked) setTimeout(onResize, 480); else onResize();
 
   /* 星点 */
-  var stars = document.getElementById('stars'), n = 52, html = '';
+  var stars = document.getElementById('stars'), n = 56, html = '';
   for (var i = 0; i < n; i++) {
     html += '<i class="star" style="left:' + (Math.random() * 100).toFixed(2) + '%;top:' +
       (Math.random() * 56).toFixed(2) + '%;animation-delay:' + (Math.random() * 3).toFixed(2) + 's;' +
@@ -394,16 +443,201 @@
   }
   stars.innerHTML = html;
 
-  /* 雪 */
-  var snow = document.getElementById('snow'), sf = '';
-  for (var k = 0; k < 42; k++) {
-    var sz = (1.6 + Math.random() * 3.4).toFixed(1);
-    sf += '<i class="fl" style="left:' + (Math.random() * 100).toFixed(2) + '%;width:' + sz + 'px;height:' + sz +
-      'px;animation-duration:' + (7 + Math.random() * 9).toFixed(1) + 's;animation-delay:-' +
-      (Math.random() * 12).toFixed(1) + 's;--dx:' + (Math.random() * 90 - 45).toFixed(0) + 'px;opacity:' +
-      (0.3 + Math.random() * 0.55).toFixed(2) + '"></i>';
+  /* ================= 跨年倒计时（下一场 1 月 1 日 00:00） ================= */
+  var cdEl = document.getElementById('cd');
+  function tickCd() {
+    if (!cdEl) return;
+    var now = new Date();
+    var target = new Date(now.getFullYear(), 0, 1, 0, 0, 0);     // 今年元旦
+    if (target <= now) target = new Date(now.getFullYear() + 1, 0, 1, 0, 0, 0);
+    var d = target - now;
+    var day = Math.floor(d / 86400000), hr = Math.floor((d % 86400000) / 3600000), mi = Math.floor((d % 3600000) / 60000);
+    cdEl.textContent = '距 ' + target.getFullYear() + ' 还有 ' + day + ' 天 ' + ('0' + hr).slice(-2) + ' 时 ' + ('0' + mi).slice(-2) + ' 分';
   }
-  snow.innerHTML = sf;
+  tickCd();
+  setInterval(tickCd, 20000);
+
+  /* ================= 跨年烟花（Canvas 2D，金色 / 朱红 / 粉紫 / 冰蓝） ================= */
+  var fwEl = document.getElementById('fw');
+  var FW_COLORS = ['#ffd166', '#ffb347', '#ff7a4d', '#ff4d5a', '#ff9ad5', '#8fd3ff', '#fff1cf'];
+  var FWREDUCE = (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) || false;
+  var FW = { w: 0, h: 0, dpr: 1, rockets: [], sparks: [], last: 0, next: 0.3, on: false, raf: 0, ctx: null };
+  function fwResize() {
+    if (!fwEl) return;
+    var w = fwEl.clientWidth || 1, h = fwEl.clientHeight || 1;
+    var d = Math.min(window.devicePixelRatio || 1, 1.5);
+    fwEl.width = Math.round(w * d);
+    fwEl.height = Math.round(h * d);
+    FW.w = w; FW.h = h; FW.dpr = d;
+    if (FW.ctx) FW.ctx.setTransform(d, 0, 0, d, 0, 0);
+  }
+  function fwLaunch() {
+    var W = FW.w, H = FW.h; if (!W || !H) return;
+    var col = FW_COLORS[(Math.random() * FW_COLORS.length) | 0];
+    var tx = W * (0.42 + Math.random() * 0.5);
+    var ty = H * (0.10 + Math.random() * 0.3);
+    var sx = tx + (Math.random() * 0.12 - 0.06) * W, sy = H * 1.02;
+    var T = 0.8 + Math.random() * 0.45;
+    FW.rockets.push({ sx: sx, sy: sy, tx: tx, ty: ty, t: 0, T: T, col: col });
+  }
+  function fwExplode(x, y, col) {
+    var s = Math.max(0.55, Math.min(1.4, FW.h / 600));
+    var nF = IS_TOUCH ? 56 : 84;
+    var ring = Math.random() < 0.5;
+    // 爆点亮斑
+    FW.sparks.push({ x: x, y: y, vx: 0, vy: 0, life: 0.2, age: 0, col: col, sz: 30 * s, flash: true });
+    for (var k = 0; k < nF; k++) {
+      var a = (k / nF) * Math.PI * 2 + Math.random() * 0.22;
+      var sp = (ring ? (150 + Math.random() * 34) : (30 + Math.random() * 172)) * s;
+      FW.sparks.push({
+        x: x, y: y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp,
+        life: 1.0 + Math.random() * 1.0, age: 0,
+        col: (Math.random() < 0.24 ? '#fff3da' : col),
+        sz: (1.4 + Math.random() * 2.0) * s
+      });
+    }
+    if (FW.sparks.length > 520) FW.sparks.splice(0, FW.sparks.length - 520);
+  }
+  function fwFrame(ts) {
+    if (!FW.on) return;
+    FW.raf = requestAnimationFrame(fwFrame);
+    var ctx = FW.ctx; if (!ctx) return;
+    var dt = Math.min(0.05, ((ts - FW.last) / 1000) || 0.016); FW.last = ts;
+    var W = FW.w, H = FW.h; if (!W || !H) return;
+    // 拖尾：把上一帧擦淡一点
+    ctx.globalCompositeOperation = 'destination-out';
+    ctx.fillStyle = 'rgba(0,0,0,0.16)';
+    ctx.fillRect(0, 0, W, H);
+    ctx.globalCompositeOperation = 'lighter';
+    var i, k, p, r;
+    for (i = FW.rockets.length - 1; i >= 0; i--) {
+      r = FW.rockets[i]; r.t += dt;
+      k = Math.min(1, r.t / r.T);
+      var e = 1 - Math.pow(1 - k, 1.8);
+      var nx = r.sx + (r.tx - r.sx) * e;
+      var ny = r.sy + (r.ty - r.sy) * e;
+      ctx.fillStyle = r.col;
+      ctx.globalAlpha = 0.95;
+      ctx.beginPath(); ctx.arc(nx, ny, 2.1, 0, 6.2832); ctx.fill();
+      ctx.globalAlpha = 0.34;
+      ctx.beginPath(); ctx.arc(nx, ny + 8, 1.3, 0, 6.2832); ctx.fill();
+      if (k >= 1) { fwExplode(r.tx, r.ty, r.col); FW.rockets.splice(i, 1); }
+    }
+    for (i = FW.sparks.length - 1; i >= 0; i--) {
+      p = FW.sparks[i]; p.age += dt;
+      if (p.age >= p.life) { FW.sparks.splice(i, 1); continue; }
+      var lf = 1 - p.age / p.life;
+      if (p.flash) {                                  // 爆点光晕
+        var rr = p.sz * (1 + (p.age / p.life) * 2.6);
+        var gr = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, rr);
+        gr.addColorStop(0, 'rgba(255,247,224,' + (0.62 * lf).toFixed(3) + ')');
+        gr.addColorStop(0.42, 'rgba(255,190,110,' + (0.24 * lf).toFixed(3) + ')');
+        gr.addColorStop(1, 'rgba(255,150,80,0)');
+        ctx.globalAlpha = 1; ctx.fillStyle = gr;
+        ctx.beginPath(); ctx.arc(p.x, p.y, rr, 0, 6.2832); ctx.fill();
+        continue;
+      }
+      p.vx *= (1 - 1.1 * dt);
+      p.vy = p.vy * (1 - 0.9 * dt) + 46 * dt;
+      p.x += p.vx * dt; p.y += p.vy * dt;
+      var al = Math.min(1, lf * 1.4);
+      if (lf < 0.32) al *= (0.5 + 0.5 * Math.random());   // 尾段闪烁
+      ctx.globalAlpha = Math.max(0, al);
+      ctx.fillStyle = p.col;
+      ctx.beginPath(); ctx.arc(p.x, p.y, p.sz * (0.45 + 0.55 * lf), 0, 6.2832); ctx.fill();
+      if (lf > 0.62) {
+        ctx.globalAlpha = 0.26 * lf;
+        ctx.beginPath(); ctx.arc(p.x - p.vx * 0.04, p.y - p.vy * 0.04, p.sz * 0.9, 0, 6.2832); ctx.fill();
+      }
+    }
+    ctx.globalAlpha = 1;
+    FW.next -= dt;
+    if (FW.next <= 0) {
+      if (FW.rockets.length < (IS_TOUCH ? 3 : 4)) fwLaunch();
+      FW.next = IS_TOUCH ? (0.55 + Math.random() * 0.75) : (0.42 + Math.random() * 0.62);
+    }
+  }
+  function fwStart() {
+    if (FWREDUCE || !fwEl) return;
+    try { FW.ctx = fwEl.getContext('2d'); } catch (e) { FW.ctx = null; }
+    if (!FW.ctx) return;
+    fwResize();
+    FW.on = true; FW.last = 0; FW.next = 0.25;
+    FW.raf = requestAnimationFrame(fwFrame);
+  }
+  if (fwEl) {
+    try { fwResize(); fwStart(); } catch (e) {}
+    document.addEventListener('visibilitychange', function () {
+      if (!fwEl || FWREDUCE) return;
+      if (document.hidden) {
+        FW.on = false; try { cancelAnimationFrame(FW.raf); } catch (e) {}
+      } else if (!FW.on && FW.ctx) {
+        FW.on = true; FW.last = 0; FW.raf = requestAnimationFrame(fwFrame);
+      }
+    });
+  }
+
+  /* ================= 彩蛋：长按标题 1 秒解锁「圣诞 3D 奇幻树 / 追逐战 · 迷失森林」 ================= */
+  var eggs = document.getElementById('eggs'), holdEl = document.getElementById('titleWord'), holdBar = document.getElementById('holdBar');
+  var unlocked = false, busyNav = false, hSupp = -1e9;
+  function revealEgg(on, quiet) {
+    unlocked = !!on;
+    if (eggs) {
+      eggs.hidden = !unlocked;
+      if (unlocked) {
+        eggs.classList.remove('pop');
+        void eggs.offsetWidth;
+        eggs.classList.add('pop');
+      }
+    }
+    if (holdBar) holdBar.classList.toggle('done', unlocked);
+    document.body.classList.toggle('eggopen', unlocked);
+    try {
+      if (unlocked) sessionStorage.setItem('xmas3d.egg', '1');
+      else sessionStorage.removeItem('xmas3d.egg');
+    } catch (e) {}
+    if (!quiet) showTip(unlocked ? '彩蛋已解锁 · 圣诞 3D 奇幻树 / 追逐战 · 迷失森林' : '彩蛋已收起 · 再长按标题可再打开', unlocked ? 3800 : 2600);
+  }
+  try { if (sessionStorage.getItem('xmas3d.egg') === '1') revealEgg(true, true); } catch (e) {}
+  if (holdEl) {
+    var HT = 1000, hTmr = 0, hx = 0, hy = 0, hAct = false, holdFired = false;
+    var hBegin = function (e) {
+      if (busyNav || hAct) return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      if (e.target && e.target.closest && e.target.closest('button')) return;
+      hAct = true; holdFired = false; hx = e.clientX; hy = e.clientY;
+      document.body.classList.add('holding');
+      if (holdBar) holdBar.classList.remove('done');
+      clearTimeout(hTmr);
+      hTmr = setTimeout(function () {
+        hAct = false; holdFired = true; hSupp = Date.now();
+        document.body.classList.remove('holding');
+        revealEgg(!unlocked, false);
+      }, HT);
+    };
+    // 长按松手后浏览器还会补发一次 click：此时版面已重排，手指下面可能是「进入」键 —— 吞掉这次 click
+    window.addEventListener('click', function (e) {
+      if (Date.now() - hSupp < 600) { e.stopPropagation(); e.preventDefault(); }
+    }, true);
+    var hCancel = function (e) {
+      if (e && (e.type === 'pointerup' || e.type === 'pointercancel') && holdFired) { holdFired = false; hSupp = Date.now(); }
+      if (!hAct) return;
+      if (e && e.type === 'pointermove') {
+        var dx = e.clientX - hx, dy = e.clientY - hy;
+        if (dx * dx + dy * dy < 900) return;
+      }
+      hAct = false;
+      clearTimeout(hTmr);
+      document.body.classList.remove('holding');
+      if (!unlocked && holdBar) holdBar.classList.remove('done');
+    };
+    holdEl.addEventListener('pointerdown', hBegin);
+    window.addEventListener('pointermove', hCancel, true);
+    window.addEventListener('pointerup', hCancel, true);
+    window.addEventListener('pointercancel', hCancel, true);
+    holdEl.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+    holdEl.addEventListener('dragstart', function (e) { e.preventDefault(); });
+  }
 
   /* 画质（与各游戏共用 xmas3d.set） */
   var KEY = 'xmas3d.set';
@@ -434,7 +668,7 @@
   var fade = document.getElementById('fade'), busy = false;
   function go(url) {
     if (busy || !url) return;
-    busy = true;
+    busy = true; busyNav = true;
     fade.classList.add('on');
     setTimeout(function () { location.href = url; }, 240);
   }
@@ -443,13 +677,13 @@
     cards[c].addEventListener('click', function () { go(this.getAttribute('data-go')); });
   }
 
-  /* 键盘：1-4 直接进入，Tab 切画质，Enter 进入当前焦点项 */
+  /* 键盘：1-2 直接进入，3-4 需先解锁彩蛋；Tab 切画质，Enter 进入当前焦点项 */
   window.addEventListener('keydown', function (e) {
     if (e.altKey || e.ctrlKey || e.metaKey) return;
     var kk = e.key;
     if (kk >= '1' && kk <= '4') {
       var el = document.querySelector('.entry[data-key="' + kk + '"]');
-      if (el) { e.preventDefault(); go(el.getAttribute('data-go')); }
+      if (el && !(el.closest('#eggs') && eggs && eggs.hidden)) { e.preventDefault(); go(el.getAttribute('data-go')); }
     } else if (kk === 'Tab') {
       e.preventDefault();
       var idx = QS.indexOf(SET.quality); if (idx < 0) idx = 1;
@@ -459,7 +693,7 @@
     }
   });
 
-  window.addEventListener('pageshow', function () { busy = false; fade.classList.remove('on'); });
+  window.addEventListener('pageshow', function () { busy = false; busyNav = false; fade.classList.remove('on'); });
 })();
 </script>
 </body>

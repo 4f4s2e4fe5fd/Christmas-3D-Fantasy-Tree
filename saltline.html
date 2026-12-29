@@ -7973,9 +7973,10 @@ errors ${window.__errors.length}${window.__errors.length?`
     if (!P || !P.alive) return;
     var origin = new V3(cam.position.x, cam.position.y, cam.position.z);
     var dir = new V3(); cam.getWorldDirection(dir);
+    var reach = (window.__wp2 && window.__wp2.sniper) ? 420 : 260;
     var world = null;
-    try { world = G.physics.raycast(origin, dir, 260); } catch (e) { }
-    var limit = world ? world.dist : 260;
+    try { world = G.physics.raycast(origin, dir, reach); } catch (e) { }
+    var limit = world ? world.dist : reach;
     var best = null, bestT = limit, bestHead = false;
     var myTeam = teamOf(NET.pid);
     var scan = PVP.scan = { role: NET.role, mode: PVP.room.mode, my: myTeam, limit: +limit.toFixed(1), p: [] };
@@ -7996,7 +7997,8 @@ errors ${window.__errors.length}${window.__errors.length?`
     if (!best) { scan.best = null; return; }
     scan.best = best.pid; scan.bestT = +bestT.toFixed(2);
 
-    var dmg = bestHead ? 52 : 26;
+    var dm = (window.__wp2 && window.__wp2.dmg) ? window.__wp2.dmg() : { body: 26, head: 52 };
+    var dmg = bestHead ? dm.head : dm.body;
     if (G.hud && G.hud.hitmarker) { try { G.hud.hitmarker(bestHead); } catch (e) { } }
     try {
       G.events.emit('impact', {
@@ -8013,7 +8015,7 @@ errors ${window.__errors.length}${window.__errors.length?`
     var dst = msg.to;
     if (!dst || dst === from) return;
     if (PVP.hp[dst] == null) PVP.hp[dst] = 100;
-    PVP.hp[dst] -= Math.max(1, Math.min(80, msg.a | 0));
+    PVP.hp[dst] -= Math.max(1, Math.min(200, msg.a | 0));
     var myTeam = teamOf(from), vTeam = teamOf(dst);
     if (PVP.room.mode === 'team' && myTeam === vTeam) { PVP.hp[dst] += Math.max(1, Math.min(80, msg.a | 0)); return; }  // 友伤无效
     NET.send({ t: 'pvphp', id: dst, hp: Math.round(PVP.hp[dst]), by: from });
@@ -9176,6 +9178,652 @@ errors ${window.__errors.length}${window.__errors.length?`
   else boot();
   setTimeout(boot, 1200);
   window.__zh = { convert: convert, walk: walk, miss: function () { return MISS; } };
+})();
+
+</script>
+<script>
+/* ==== exit entries ==== */
+/* ============================================================
+   exit.js —— 补退出入口：暂停 / 阵亡 / 任务结束三屏都有「退出到主菜单」
+   ============================================================ */
+(function () {
+  var done = false;
+
+  function leave() {
+    // 回到标题页（整个页面重新载入，房间/战局自然断开）
+    try { location.reload(); } catch (e) { location.href = location.href; }
+  }
+
+  function mk(label) {
+    var b = document.createElement('button');
+    b.className = 'btn';
+    b.type = 'button';
+    b.textContent = label;
+    b.addEventListener('click', function (e) { e.preventDefault(); leave(); });
+    return b;
+  }
+
+  function inject() {
+    if (done) return;
+    var paused = document.querySelector('.menu [data-s="paused"] .m-actions') ||
+      document.querySelector('[data-s="paused"] .m-actions');
+    var dead = document.querySelector('.menu [data-s="dead"] .m-actions') ||
+      document.querySelector('[data-s="dead"] .m-actions');
+    var donePanel = document.querySelector('.menu [data-s="complete"] .m-actions') ||
+      document.querySelector('[data-s="complete"] .m-actions');
+    if (!paused && !dead && !donePanel) return;
+    if (paused && !paused.querySelector('[data-x="exit"]')) {
+      var a = mk('退出到主菜单'); a.setAttribute('data-x', 'exit'); paused.appendChild(a);
+    }
+    if (dead && !dead.querySelector('[data-x="exit"]')) {
+      var b = mk('退出到主菜单'); b.setAttribute('data-x', 'exit'); dead.appendChild(b);
+    }
+    if (donePanel && !donePanel.querySelector('[data-x="exit"]')) {
+      var c = mk('退出到主菜单'); c.setAttribute('data-x', 'exit'); donePanel.appendChild(c);
+    }
+    if (paused || dead || donePanel) done = false; // 保持可继续补（不同屏可能后插入）
+  }
+
+  var t = setInterval(function () {
+    try { inject(); } catch (e) { }
+  }, 1200);
+  setTimeout(function () { clearInterval(t); }, 60000);
+
+  window.__exitUI = { leave: leave, inject: inject };
+})();
+
+</script>
+<script>
+/* ==== menu skin ==== */
+/* ============================================================
+   skin.js —— 主菜单换脸层
+   把标题页做成「枪械狙击 OL」那种极简暗底 + 卡片式菜单：
+   左上角 wordmark / 右上角 玩家+设置 / 中间三张模式卡 /
+   左下角 背包武器条 / 右下角 版本号。
+   不改打包体，只叠一层自己的 DOM + CSS，动作转交给原按钮。
+   ============================================================ */
+(function () {
+  if (window.__skin) return;
+  window.__skin = {};
+
+  var G = null, MP = null;
+  var rootEl = null, nameEl = null, verEl = null, wpEl = null, statEl = null;
+  var shown = false, ready = false;
+
+  /* --------------------------------------------------------------- CSS */
+  function injectCss() {
+    if (document.getElementById('sl-skin-css')) return;
+    var css = [
+      /* 把原标题页内容藏掉（设置面板是它的兄弟节点，不受影响） */
+      'body.sl-skin .menu[data-screen="title"] .m-title{visibility:hidden}',
+      'body.sl-skin .menu[data-screen="title"] .m-veil{background:rgba(4,6,8,.26)}',
+
+      /* 合作/对战入口页也压成同一套暗底卡片语言（只动 coop 屏） */
+      'body.sl-skin .menu[data-screen="coop"] .m-card{background:linear-gradient(180deg,rgba(26,28,31,.9),rgba(11,13,15,.86));border:1px solid rgba(238,229,214,.14);border-top:2px solid var(--signal)}',
+      'body.sl-skin .menu[data-screen="coop"] .btn.primary{background:rgba(22,24,27,.9);color:var(--bone);border:1px solid var(--signal);box-shadow:inset 3px 0 0 var(--signal)}',
+      'body.sl-skin .menu[data-screen="coop"] .btn.primary:hover{background:rgba(255,179,71,.14);color:#fff}',
+      'body.sl-skin .menu[data-screen="coop"] .pv-modes{border:1px solid rgba(238,229,214,.14);background:rgba(12,14,16,.5)}',
+      'body.sl-skin .menu[data-screen="coop"] .pv-modes .pv-mode-btn.on{background:rgba(255,179,71,.1);color:var(--signal);box-shadow:inset 0 -2px 0 var(--signal)}',
+
+      '.sl-m{position:fixed;inset:0;z-index:38;display:none;color:var(--bone);font-family:var(--f-label);',
+      '  background:radial-gradient(125% 95% at 50% 6%,rgba(12,14,17,.34) 0%,rgba(6,8,10,.72) 55%,rgba(3,4,5,.9) 100%);}',
+      '.sl-m:before{content:"";position:absolute;inset:0;pointer-events:none;opacity:.55;',
+      '  background-image:repeating-linear-gradient(90deg,rgba(238,229,214,.035) 0 1px,transparent 1px 96px),repeating-linear-gradient(0deg,rgba(238,229,214,.022) 0 1px,transparent 1px 96px);}',
+      '.sl-m:after{content:"";position:absolute;inset:0;pointer-events:none;box-shadow:inset 0 0 220px 60px rgba(0,0,0,.75);}',
+      '.sl-m.on{display:block;animation:slFade .45s ease both}',
+      '@keyframes slFade{from{opacity:0}to{opacity:1}}',
+
+      /* 顶栏 */
+      '.sl-top{position:absolute;left:0;right:0;top:0;display:flex;align-items:flex-start;justify-content:space-between;',
+      '  padding:calc(22px + var(--sat)) max(var(--gr),3.2vw) 0 max(var(--gl),3.2vw);pointer-events:none}',
+      '.sl-mark{pointer-events:auto}',
+      '.sl-mark b{display:block;font:800 34px/.92 var(--f-display);letter-spacing:.14em;color:var(--bone);text-transform:uppercase}',
+      '.sl-mark i{display:block;margin-top:7px;font:500 10px/1.4 var(--f-mono);letter-spacing:.34em;color:var(--bone-dim);font-style:normal;text-transform:uppercase}',
+      '.sl-user{display:flex;align-items:center;gap:8px;pointer-events:auto}',
+      '.sl-user em{font:600 10px/1 var(--f-label);letter-spacing:.24em;color:var(--bone-dim);font-style:normal;text-transform:uppercase}',
+      '.sl-user .box{display:flex;align-items:center;gap:8px;height:32px;padding:0 12px;border:1px solid rgba(238,229,214,.18);background:rgba(12,14,16,.72);',
+      '  font:600 12px/1 var(--f-mono);letter-spacing:.16em;color:var(--bone);min-width:112px}',
+      '.sl-user .box i{width:5px;height:5px;background:var(--signal);font-style:normal}',
+      '.sl-ico{height:32px;padding:0 11px;display:flex;align-items:center;justify-content:center;border:1px solid rgba(238,229,214,.18);',
+      '  background:rgba(12,14,16,.72);color:var(--bone-dim);font:600 10px/1 var(--f-label);letter-spacing:.18em;cursor:pointer;transition:.18s}',
+      '.sl-ico:hover{border-color:var(--signal);color:var(--signal)}',
+      '.sl-ico.sl-exit:hover{border-color:#e2593e;color:#e2593e}',
+
+      /* 卡片区 */
+      '.sl-mid{position:absolute;left:0;right:0;top:50%;transform:translateY(-52%);display:flex;flex-direction:column;align-items:center;gap:18px;padding:0 max(var(--gr),3.2vw)}',
+      '.sl-cards{display:flex;gap:16px;align-items:stretch;justify-content:center;flex-wrap:wrap}',
+      '.sl-card{position:relative;width:286px;min-height:150px;padding:16px 18px 14px;text-align:left;cursor:pointer;',
+      '  border:1px solid rgba(238,229,214,.13);border-top:2px solid rgba(238,229,214,.16);',
+      '  background:linear-gradient(180deg,rgba(26,28,31,.84) 0%,rgba(13,15,17,.78) 100%);',
+      '  transition:transform .18s ease,border-color .18s ease,background .18s ease;overflow:hidden}',
+      '.sl-card:before{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(255,179,71,.07),transparent 55%);opacity:0;transition:.2s}',
+      '.sl-card:hover,.sl-card.hot{transform:translateY(-3px);border-color:rgba(238,229,214,.26);border-top-color:var(--signal)}',
+      '.sl-card:hover:before,.sl-card.hot:before{opacity:1}',
+      '.sl-card:hover .sl-k,.sl-card.hot .sl-k{color:var(--signal)}',
+      '.sl-card:hover .sl-t,.sl-card.hot .sl-t{color:#fff}',
+      '.sl-k{display:block;font:600 10px/1 var(--f-mono);letter-spacing:.22em;color:var(--bone-dim);transition:.18s}',
+      '.sl-t{display:block;margin:11px 0 8px;font:800 27px/1 var(--f-display);letter-spacing:.04em;color:var(--bone);transition:.18s}',
+      '.sl-d{display:block;font:500 12px/1.55 var(--f-label);letter-spacing:.04em;color:var(--bone-dim)}',
+      '.sl-tagm{position:absolute;right:14px;top:14px;font:600 9px/1 var(--f-mono);letter-spacing:.18em;color:var(--bone-dim);opacity:.7}',
+      '.sl-hint{font:500 11px/1 var(--f-mono);letter-spacing:.18em;color:rgba(238,229,214,.34)}',
+
+      /* 左下背包 */
+      '.sl-bp{position:absolute;left:max(var(--gl),3.2vw);bottom:calc(26px + var(--sab));width:446px}',
+      '.sl-bp .h{display:flex;align-items:center;gap:8px;margin-bottom:7px}',
+      '.sl-bp .h b{font:600 10px/1 var(--f-label);letter-spacing:.26em;color:var(--bone-dim);text-transform:uppercase}',
+      '.sl-bp .h s{flex:1;height:1px;background:rgba(238,229,214,.16)}',
+      '.sl-bp .h em{font:500 9px/1 var(--f-mono);letter-spacing:.16em;color:rgba(238,229,214,.32);font-style:normal}',
+      '.sl-slots{display:flex;gap:8px}',
+      '.sl-slot{position:relative;flex:1;min-width:0;padding:8px 9px 7px;border:1px solid rgba(238,229,214,.12);background:rgba(14,16,18,.72);',
+      '  font:600 9px/1.3 var(--f-mono);letter-spacing:.1em;color:var(--bone-dim);min-height:46px;overflow:hidden;text-align:left;cursor:pointer;transition:.16s}',
+      '.sl-slot[data-skin]:hover{border-color:rgba(238,229,214,.34);color:var(--bone)}',
+      '.sl-slot.off{opacity:.42;cursor:default}',
+      '.sl-slot.on{flex:2.1;border-color:var(--signal);background:linear-gradient(180deg,rgba(255,179,71,.12),rgba(14,16,18,.8));color:var(--bone)}',
+      '.sl-slot b{display:block;font-size:10px;letter-spacing:.08em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+      '.sl-slot span{display:block;margin-top:4px;font:500 8.5px/1.2 var(--f-mono);color:rgba(238,229,214,.4);letter-spacing:.06em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+      '.sl-slot.on span{color:rgba(255,179,71,.72)}',
+      '.sl-stat{margin-top:8px;font:500 10px/1.5 var(--f-mono);letter-spacing:.06em;color:rgba(238,229,214,.42)}',
+
+      /* 右下版本 */
+      '.sl-ver{position:absolute;right:max(var(--gr),3.2vw);bottom:calc(26px + var(--sab));font:500 10px/1 var(--f-mono);letter-spacing:.18em;color:rgba(238,229,214,.3)}',
+
+      /* 退出后黑屏 */
+      '#sl-bye{position:fixed;inset:0;z-index:70;display:none;flex-direction:column;align-items:center;justify-content:center;gap:18px;',
+      '  background:radial-gradient(120% 90% at 50% 40%,#0b0e10 0%,#050607 70%);color:var(--bone)}',
+      '#sl-bye.on{display:flex}',
+      '#sl-bye b{font:800 clamp(30px,5vw,54px)/1 var(--f-display);letter-spacing:.18em}',
+      '#sl-bye span{font:500 12px/1.4 var(--f-mono);letter-spacing:.2em;color:var(--bone-dim);text-align:center}',
+      '#sl-bye button{margin-top:6px;padding:11px 26px;border:1px solid var(--signal);background:rgba(255,179,71,.08);color:var(--signal);',
+      '  font:600 11px/1 var(--f-label);letter-spacing:.24em;cursor:pointer}',
+      '#sl-bye button:hover{background:var(--signal);color:var(--ink)}',
+
+      /* 窄屏：卡片竖排 */
+      '@media (max-width:900px){',
+      '  .sl-mark b{font-size:26px}.sl-card{width:min(86vw,320px);min-height:auto}.sl-mid{gap:12px}',
+      '  .sl-bp{display:none}.sl-ver{bottom:calc(14px + var(--sab))}',
+      '  .sl-top{flex-wrap:wrap;gap:10px}',
+      '}'
+    ].join('');
+    var st = document.createElement('style');
+    st.id = 'sl-skin-css';
+    st.textContent = css;
+    document.head.appendChild(st);
+  }
+
+  /* --------------------------------------------------------------- DOM */
+  function build() {
+    rootEl = document.createElement('div');
+    rootEl.className = 'sl-m';
+    rootEl.innerHTML = [
+      '<div class="sl-top">',
+      '  <div class="sl-mark"><b>SALTLINE</b><i>盐线码头 · 港口管理局失控 · B4</i></div>',
+      '  <div class="sl-user">',
+      '    <em>玩家</em><div class="box"><i></i><span data-f="sl-name">BR-1</span></div>',
+      '    <button class="sl-ico" data-skin="controls" title="操作一览">操作</button>',
+      '    <button class="sl-ico" data-skin="settings" title="设置">设置</button>',
+      '    <button class="sl-ico sl-exit" data-skin="exit" title="退出游戏">退出</button>',
+      '  </div>',
+      '</div>',
+      '<div class="sl-mid">',
+      '  <div class="sl-cards">',
+      '    <button class="sl-card hot" data-skin="coop">',
+      '      <span class="sl-k">01 · ONLINE</span><span class="sl-t">合作突入</span>',
+      '      <span class="sl-d">最多四人一起冲进货场 · 中继与敌人共享 · 倒地可等人来救</span>',
+      '      <span class="sl-tagm">4P</span>',
+      '    </button>',
+      '    <button class="sl-card" data-skin="pvp">',
+      '      <span class="sl-k">02 · VERSUS</span><span class="sl-t">团队对战</span>',
+      '      <span class="sl-d">玩家对玩家 · 自建房间 4v4 · 消灭数、时长、模式与换队都可改</span>',
+      '      <span class="sl-tagm">PVP</span>',
+      '    </button>',
+      '    <button class="sl-card" data-skin="solo">',
+      '      <span class="sl-k">03 · SOLO</span><span class="sl-t">单人行动</span>',
+      '      <span class="sl-d">一个人潜进去 · 切断三个中继 · 活着上船</span>',
+      '      <span class="sl-tagm">1P</span>',
+      '    </button>',
+      '  </div>',
+      '  <div class="sl-hint">选择模式 · 画质、灵敏度、视野在右上角设置里调</div>',
+      '</div>',
+      '<div class="sl-bp">',
+      '  <div class="h"><b>背包</b><s></s><em>主武器 · 点击切换</em></div>',
+      '  <div class="sl-slots">',
+      '    <button class="sl-slot on" data-skin="w:pac9"><b>PAC-9</b><span>LONGSHORE · 突击步枪</span></button>',
+      '    <button class="sl-slot" data-skin="w:sniper"><b>M-70</b><span>LONGWATCH · 狙击枪</span></button>',
+      '    <div class="sl-slot off"><b>—</b><span>副武器 空</span></div>',
+      '    <div class="sl-slot off"><b>—</b><span>战术位 空</span></div>',
+      '  </div>',
+      '  <div class="sl-stat" data-f="sl-stat">伤害 26 · 全自动 · 720 发/分 · 弹匣 30</div>',
+      '</div>',
+      '<div class="sl-ver" data-f="sl-ver">v6.1 · 多人对战 · 双主武器</div>'
+    ].join('\n');
+
+    rootEl.addEventListener('click', function (e) {
+      var b = e.target.closest ? e.target.closest('[data-skin]') : null;
+      if (!b) return;
+      e.preventDefault(); e.stopPropagation();
+      act(b.getAttribute('data-skin'));
+    }, true);
+
+    document.body.appendChild(rootEl);
+    document.body.classList.add('sl-skin');
+    nameEl = rootEl.querySelector('[data-f="sl-name"]');
+    verEl = rootEl.querySelector('[data-f="sl-ver"]');
+    statEl = rootEl.querySelector('[data-f="sl-stat"]');
+    wpEl = rootEl.querySelector('.sl-slot b');
+  }
+
+  /* ------------------------------------------------------------- 动作 */
+  function clickBySel(sel) {
+    var el = document.querySelector(sel);
+    if (el && el.click) { el.click(); return true; }
+    return false;
+  }
+  function act(a) {
+    if (a === 'exit') { exitGame(); return; }
+    if (a === 'w:pac9' || a === 'w:sniper') {
+      var m = a.slice(2);
+      if (window.__wp2 && window.__wp2.set) window.__wp2.set(m);
+      else { try { localStorage.setItem('sl.weapon', m); } catch (e) { } }
+      return;
+    }
+    if (a === 'solo') { clickBySel('.m-title [data-act="deploy"]') || clickBySel('[data-act="deploy"]'); return; }
+    if (a === 'settings') { clickBySel('.m-title [data-act="settings"]') || clickBySel('[data-act="settings"]'); return; }
+    if (a === 'controls') { clickBySel('.m-title [data-act="controls"]') || clickBySel('[data-act="controls"]'); return; }
+    if (a === 'coop') { clickBySel('[data-act="coop"]'); return; }
+    if (a === 'pvp') {
+      if (!clickBySel('[data-act="coop"]')) return;
+      setTimeout(function () { clickBySel('[data-act="pvm-pvp"]'); }, 180);
+      return;
+    }
+  }
+
+  /* ------------------------------------------------------------ 显示控制 */
+  function wantShow() {
+    if (!G || !G.game || !G.game.menus) return false;
+    var m = G.game.menus;
+    if (m.panelOpen) return false;
+    var sc = m.screen;
+    return sc === 'title';
+  }
+  function sync() {
+    if (!ready) return;
+    var w = wantShow();
+    if (w === shown) return;
+    shown = w;
+    rootEl.classList.toggle('on', w);
+    if (w) refresh();
+  }
+  function refresh() {
+    try {
+      if (nameEl) {
+        var n = (document.getElementById('mp-name') || {}).value;
+        if (!n && MP && MP.NET && MP.NET.name) n = MP.NET.name;
+        nameEl.textContent = (n || 'BR-1').slice(0, 12);
+      }
+      if (window.__wp2 && window.__wp2.paint) window.__wp2.paint();
+    } catch (e) { }
+  }
+
+  function exitGame() {
+    try { window.open('', '_self'); window.close(); } catch (e) { }
+    setTimeout(function () {
+      var d = document.getElementById('sl-bye');
+      if (!d) {
+        d = document.createElement('div');
+        d.id = 'sl-bye';
+        d.innerHTML = '<b>SALTLINE</b><span>已退出 · 直接关闭这个标签页即可</span><button type="button">重新进入</button>';
+        document.body.appendChild(d);
+        d.querySelector('button').addEventListener('click', function () { location.reload(); });
+      }
+      d.classList.add('on');
+    }, 480);
+  }
+  window.__skinExit = exitGame;
+
+  /* --------------------------------------------------------------- boot */
+  function boot() {
+    var t = setInterval(function () {
+      if (!window.__G || !window.__frames) return;
+      G = window.__G; MP = window.__mp || null;
+      clearInterval(t);
+      injectCss();
+      build();
+      ready = true;
+      // 每帧检查一次是否需要显示
+      var hudUpdate = G.hud && G.hud.update;
+      if (hudUpdate) {
+        G.hud.update = function (dt) {
+          hudUpdate.call(G.hud, dt);
+          try { sync(); } catch (e) { }
+        };
+      } else {
+        setInterval(sync, 300);
+      }
+      setTimeout(sync, 80);
+    }, 800);
+  }
+
+  window.__skin.show = function (v) {
+    if (!ready) return;
+    shown = !!v;
+    rootEl.classList.toggle('on', shown);
+    if (shown) refresh();
+  };
+
+  boot();
+})();
+
+</script>
+<script>
+/* ==== second weapon: sniper ==== */
+/* ============================================================
+   sniper.js —— 第二把武器：M-70 LONGWATCH 栓动狙击枪
+   · 复用同一套枪械骨架：模型作为「狙击套件」挂在原枪 root 上，
+     所以换弹、抽枪、开镜、晃动全部照旧（换弹动作直接套用原版）。
+   · 只换数值：弹匣 5 / 备弹 20 / 单发 95 / 400 米 / 每发 1.05 秒枪机循环。
+   · 开镜：黑色镜筒遮罩 + 十字分划，枪模隐藏，交给遮罩显示。
+   ============================================================ */
+(function () {
+  if (window.__wp2) return;
+  var SN = window.__wp2 = {
+    mode: 'pac9', sniper: false, lock: 0, kit: null,
+    body: 26, head: 52,
+    set: set, toggle: toggle, cur: function () { return SN.mode; },
+    paint: function () { paintMenu(); },
+    debugScope: function (v) { forceScope = !!v; },
+    dmg: function () { return { body: SN.body, head: SN.head }; }
+  };
+
+  var G = null, T = null, kit = null, scopeEl = null, ready = false;
+  var rigHidden = false, rigSnap = [], forceScope = false;
+
+  /* --------------------------------------------------------- 材质 */
+  function mat(names, own) {
+    try {
+      var m = G && G.mats;
+      if (m && m.get) {
+        for (var i = 0; i < names.length; i++) {
+          try {
+            var got = m.get(names[i]);
+            if (got) return got;
+          } catch (e) { }
+        }
+      }
+    } catch (e) { }
+    return own;
+  }
+
+  function buildKit() {
+    T = G.THREE;
+    var root = G.weapon.root;
+    if (!root) return false;
+
+    var sample = null;
+    root.traverse(function (o) { if (!sample && o.isMesh) sample = o; });
+    var layerMask = sample ? sample.layers.mask : 1;
+
+    var steel = mat(['gunmetal', 'steel_dark', 'steel_bare'], new T.MeshStandardMaterial({ color: 0x2a2d31, metalness: 0.85, roughness: 0.42 }));
+    var poly = mat(['polymer_black', 'rubber'], new T.MeshStandardMaterial({ color: 0x15171a, metalness: 0.2, roughness: 0.78 }));
+    var anod = mat(['anodized_black', 'aluminium', 'gunmetal'], new T.MeshStandardMaterial({ color: 0x3a3f45, metalness: 0.9, roughness: 0.34 }));
+    var pad = mat(['rubber', 'polymer_black'], poly);
+    var glass = null;
+    try { glass = G.mats.emissive(0x1d4a3e, 0.9); } catch (e) { }
+    if (!glass) glass = new T.MeshStandardMaterial({ color: 0x0d2a24, emissive: 0x0e3a30, emissiveIntensity: 0.6, metalness: 0.4, roughness: 0.15 });
+
+    kit = new T.Group();
+    kit.name = 'sniperKit';
+    kit.visible = false;
+
+    function mesh(geo, m, x, y, z, rx, ry, rz) {
+      var o = new T.Mesh(geo, m);
+      o.position.set(x, y, z);
+      if (rx || ry || rz) o.rotation.set(rx || 0, ry || 0, rz || 0);
+      o.castShadow = false; o.receiveShadow = false; o.frustumCulled = false;
+      o.layers.mask = layerMask;
+      kit.add(o);
+      return o;
+    }
+    // 圆柱默认沿 Y，转 90° 变成沿 Z（枪管/镜筒方向）
+    var RX = Math.PI / 2;
+
+    /* ---- 长枪管 + 制退器 ---- */
+    var BY = 0.006;
+    mesh(new T.CylinderGeometry(0.0098, 0.0106, 0.36, 20, 1, false), steel, 0, BY, -0.700, RX);
+    mesh(new T.CylinderGeometry(0.0118, 0.0126, 0.15, 20, 1, false), poly, 0, BY, -0.395, RX); // 护木延长
+    [-0.60, -0.675, -0.75].forEach(function (z) {
+      mesh(new T.CylinderGeometry(0.0110, 0.0110, 0.0075, 20, 1, false), anod, 0, BY, z, RX);
+    });
+    mesh(new T.BoxGeometry(0.026, 0.024, 0.058), steel, 0, BY, -0.878);               // 制退器本体
+    mesh(new T.BoxGeometry(0.028, 0.007, 0.046), poly, 0, BY + 0.015, -0.878);        // 上盖
+    mesh(new T.BoxGeometry(0.006, 0.009, 0.041), anod, 0.0165, BY, -0.878);
+    mesh(new T.BoxGeometry(0.006, 0.009, 0.041), anod, -0.0165, BY, -0.878);
+
+    /* ---- 高倍镜（镜筒 / 物镜 / 目镜 / 塔轮 / 镜环） ---- */
+    var Y = 0.1030;
+    mesh(new T.CylinderGeometry(0.0148, 0.0148, 0.17, 24, 1, false), anod, 0, Y, -0.085, RX);
+    mesh(new T.CylinderGeometry(0.0218, 0.0160, 0.042, 24, 1, false), poly, 0, Y, -0.190, RX);  // 物镜喇叭
+    mesh(new T.CylinderGeometry(0.0186, 0.0148, 0.032, 24, 1, false), poly, 0, Y, 0.028, RX);   // 目镜
+    mesh(new T.CylinderGeometry(0.0206, 0.0206, 0.011, 24, 1, false), anod, 0, Y, -0.2125, RX); // 物镜前压圈
+    mesh(new T.CylinderGeometry(0.0196, 0.0196, 0.009, 24, 1, false), pad, 0, Y, 0.0455, RX);   // 目镜橡胶眼罩
+    mesh(new T.CircleGeometry(0.0196, 28), glass, 0, Y, -0.2115);                               // 物镜片
+    mesh(new T.CircleGeometry(0.0170, 28), glass, 0, Y, 0.0455, 0, Math.PI);                     // 目镜片
+    mesh(new T.CylinderGeometry(0.0086, 0.0086, 0.015, 16, 1, false), anod, 0, Y + 0.0215, -0.052); // 上塔轮
+    mesh(new T.CylinderGeometry(0.0086, 0.0086, 0.006, 16, 1, false), steel, 0, Y + 0.0300, -0.052);
+    mesh(new T.CylinderGeometry(0.0078, 0.0078, 0.012, 16, 1, false), anod, 0.0176, Y, -0.052, 0, 0, RX);
+    // 镜环（两处抱箍 + 底座）
+    [-0.026, -0.142].forEach(function (z) {
+      mesh(new T.CylinderGeometry(0.0176, 0.0176, 0.012, 20, 1, false), anod, 0, Y, z, RX);
+      mesh(new T.BoxGeometry(0.023, 0.042, 0.014), anod, 0, Y - 0.0345, z);
+      mesh(new T.BoxGeometry(0.031, 0.006, 0.014), steel, 0, Y - 0.0555, z);
+    });
+    // 拉机柄（栓）
+    mesh(new T.CylinderGeometry(0.0042, 0.0042, 0.030, 10, 1, false), steel, 0.031, 0.020, 0.014, 0, 0, RX);
+    mesh(new T.SphereGeometry(0.0085, 12, 8), steel, 0.049, 0.020, 0.014);
+
+    /* ---- 枪托贴腮 + 托底板 ---- */
+    mesh(new T.BoxGeometry(0.030, 0.012, 0.078), pad, 0, 0.0495, 0.135, -0.06);
+    mesh(new T.BoxGeometry(0.034, 0.046, 0.013), pad, 0, 0.003, 0.252);
+    mesh(new T.BoxGeometry(0.030, 0.011, 0.050), poly, 0, -0.030, 0.225);
+
+    root.add(kit);
+    SN.kit = kit;
+    return true;
+  }
+
+  /* 开镜时把「枪的零件」全藏起来（不动 root.visible，否则原版会禁掉开火） */
+  function hideRig(on) {
+    var root = G && G.weapon && G.weapon.root;
+    if (!root) return;
+    if (on && !rigHidden) {
+      rigSnap = [];
+      for (var i = 0; i < root.children.length; i++) {
+        rigSnap.push(root.children[i].visible);
+        root.children[i].visible = false;
+      }
+      rigHidden = true;
+    } else if (!on && rigHidden) {
+      for (var j = 0; j < root.children.length; j++) {
+        if (j < rigSnap.length) root.children[j].visible = rigSnap[j];
+      }
+      rigHidden = false;
+    }
+  }
+
+  /* ------------------------------------------------------- 状态切换 */
+  function apply() {
+    if (!G || !G.weapon) return;
+    var w = G.weapon;
+    var sn = SN.mode === 'sniper';
+    SN.sniper = sn;
+    if (sn) {
+      w.name = 'M-70 Longwatch';
+      w.magSize = 5; w.reserve = 20; w.ammo = 5;
+      SN.body = 95; SN.head = 120;
+    } else {
+      w.name = 'PAC-9 Longshore';
+      w.magSize = 30; w.reserve = 150; w.ammo = 30;
+      SN.body = 26; SN.head = 52;
+    }
+    try { w.state = 'idle'; } catch (e) { }
+    hideRig(false);
+    if (kit) kit.visible = sn;
+    SN.lock = 0;
+    paintMenu();
+  }
+  function set(mode) {
+    SN.mode = mode === 'sniper' ? 'sniper' : 'pac9';
+    try { localStorage.setItem('sl.weapon', SN.mode); } catch (e) { }
+    apply();
+  }
+  function toggle() { set(SN.mode === 'sniper' ? 'pac9' : 'sniper'); }
+
+  /* ------------------------------------------------------ 开镜遮罩 */
+  function buildScope() {
+    var d = document.createElement('div');
+    d.className = 'sl-scope';
+    d.innerHTML = [
+      '<div class="tube"></div>',
+      '<div class="ret">',
+      '  <i class="v"></i><i class="h"></i><i class="dot"></i>',
+      '  <b class="m1"></b><b class="m2"></b><b class="m3"></b><b class="m4"></b>',
+      '  <span class="ml">MIL</span>',
+      '</div>',
+      '<div class="rim"></div>'
+    ].join('');
+    document.body.appendChild(d);
+    var style = document.createElement('style');
+    style.id = 'sl-scope-css';
+    style.textContent = [
+      '.sl-scope{position:fixed;inset:0;z-index:44;display:none;pointer-events:none}',
+      '.sl-scope.on{display:block}',
+      '.sl-scope .tube{position:absolute;left:50%;top:50%;width:min(78vh,78vw);height:min(78vh,78vw);transform:translate(-50%,-50%);border-radius:50%;',
+      '  box-shadow:0 0 0 100vmax #050607,inset 0 0 60px 26px rgba(0,0,0,.72),inset 0 0 160px 40px rgba(0,0,0,.35)}',
+      '.sl-scope .rim{position:absolute;left:50%;top:50%;width:min(78vh,78vw);height:min(78vh,78vw);transform:translate(-50%,-50%);border-radius:50%;',
+      '  border:2px solid rgba(0,0,0,.9);box-shadow:inset 0 0 0 1px rgba(238,229,214,.08)}',
+      '.sl-scope .ret{position:absolute;left:50%;top:50%;width:min(78vh,78vw);height:min(78vh,78vw);transform:translate(-50%,-50%)}',
+      '.sl-scope .ret .v{position:absolute;left:50%;top:12%;bottom:12%;width:1px;margin-left:-.5px;background:rgba(12,14,12,.82)}',
+      '.sl-scope .ret .h{position:absolute;top:50%;left:12%;right:12%;height:1px;margin-top:-.5px;background:rgba(12,14,12,.82)}',
+      '.sl-scope .ret .dot{position:absolute;left:50%;top:50%;width:3px;height:3px;margin:-1.5px 0 0 -1.5px;border-radius:50%;background:rgba(226,90,60,.95)}',
+      '.sl-scope .ret b{position:absolute;left:50%;width:6px;height:1px;margin-left:-3px;background:rgba(12,14,12,.7)}',
+      '.sl-scope .ret .m1{top:41%}.sl-scope .ret .m2{top:35.5%}.sl-scope .ret .m3{top:59%}.sl-scope .ret .m4{top:64.5%}',
+      '.sl-scope .ret .ml{position:absolute;left:52%;top:67%;font:600 9px/1 var(--f-mono);letter-spacing:.2em;color:rgba(12,14,12,.55)}'
+    ].join('');
+    document.head.appendChild(style);
+    scopeEl = d;
+  }
+  function scope(on) {
+    if (!scopeEl) return;
+    scopeEl.classList.toggle('on', !!on);
+  }
+
+  /* --------------------------------------------------------- 菜单联动 */
+  function paintMenu() {
+    try {
+      var root = document.querySelector('.sl-m');
+      if (!root) return;
+      [].forEach.call(root.querySelectorAll('[data-skin^="w:"]'), function (b) {
+        b.classList.toggle('on', b.getAttribute('data-skin') === 'w:' + SN.mode);
+      });
+      var st = root.querySelector('[data-f="sl-stat"]');
+      if (st) {
+        st.textContent = SN.mode === 'sniper'
+          ? '单发 95 · 栓动 · 每 1.05 秒一发 · 弹匣 5'
+          : '伤害 26 · 全自动 · 720 发/分 · 弹匣 30';
+      }
+    } catch (e) { }
+  }
+
+  /* ----------------------------------------------------------- 钩子 */
+  function hookAll() {
+    var W = G.weapon;
+
+    /* 复活/开局 reset 会把弹匣写回 30/150，重置后重新套一遍 */
+    var rawReset = W.reset;
+    W.reset = function () {
+      var r = rawReset.apply(W, arguments);
+      try { apply(); } catch (e) { }
+      return r;
+    };
+
+    /* 伤害/射程：原枪把这个值硬编在闭包里，改在 playerShot 入口覆盖 */
+    var rawShot = G.combat.playerShot;
+    G.combat.playerShot = function (origin, dir, opts) {
+      if (SN.sniper) {
+        opts = opts || {};
+        opts.damage = SN.body;
+        opts.range = 400;
+      }
+      var r = rawShot.call(G.combat, origin, dir, opts);
+      return r;
+    };
+
+    /* 枪机节奏：一发之后锁 1.05 秒，按住也只打一发。
+       原版开火是读 input.fire 布尔 + 每帧最多 3 连，所以只能在 update 入口临时掐火。 */
+    G.events.on('weapon:fire', function () {
+      if (SN.sniper) SN.lock = 1.05;
+    });
+
+    var rawUpdate = W.update;
+    W.update = function (dt) {
+      if (SN.sniper && SN.lock > 0 && G.input) {
+        var f = G.input.fire;
+        G.input.fire = false;
+        try { return rawUpdate.call(W, dt); }
+        finally { G.input.fire = f; }
+      }
+      return rawUpdate.call(W, dt);
+    };
+
+    /* 数字键 1/2 换枪（局内） */
+    window.addEventListener('keydown', function (e) {
+      if (!ready || !G || !G.player) return;
+      if (G.game && G.game.state !== 'playing') return;
+      if (e.code === 'Digit1') set('pac9');
+      if (e.code === 'Digit2') set('sniper');
+    }, true);
+  }
+
+  /* ----------------------------------------------------------- 每帧 */
+  function frame(dt) {
+    if (!ready || !G) return;
+    try {
+      if (SN.lock > 0) SN.lock = Math.max(0, SN.lock - dt);
+      var w = G.weapon;
+      var live = !!(G.game && G.game.state === 'playing' && G.player && G.player.alive);
+      var scoped = SN.sniper && live && (forceScope || w.ads > 0.86);
+      scope(scoped);
+      hideRig(scoped);
+    } catch (e) { }
+  }
+
+  /* ----------------------------------------------------------- boot */
+  var tries = 0;
+  var t = setInterval(function () {
+    if (!window.__G || !window.__frames || !window.__G.weapon || !window.__G.weapon.root) {
+      if (++tries > 200) clearInterval(t);
+      return;
+    }
+    clearInterval(t);
+    G = window.__G;
+    try {
+      if (!buildKit()) return;
+      buildScope();
+      // 读上次选过的枪
+      var saved = 'pac9';
+      try { saved = localStorage.getItem('sl.weapon') || 'pac9'; } catch (e) { }
+      SN.mode = saved === 'sniper' ? 'sniper' : 'pac9';
+      hookAll();
+      apply();
+      ready = true;
+      var hudUp = G.hud.update;
+      G.hud.update = function (dt) {
+        hudUp.call(G.hud, dt);
+        try { frame(dt); } catch (e) { }
+      };
+    } catch (e) {
+      try { console.warn('[sniper] init failed', e && e.message); } catch (_) { }
+    }
+  }, 900);
 })();
 
 </script>
