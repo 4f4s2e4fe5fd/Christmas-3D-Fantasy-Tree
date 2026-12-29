@@ -1,0 +1,90 @@
+  function makeBotMesh(team, name) {
+    var g = new THREE.Group();
+    var cloth = new THREE.MeshStandardMaterial({ color: team === 0 ? 0x333a45 : 0x453430, roughness: 0.9, metalness: 0.03 });
+    var clothDark = new THREE.MeshStandardMaterial({ color: team === 0 ? 0x242a33 : 0x32241f, roughness: 0.92, metalness: 0.03 });
+    var vest = new THREE.MeshStandardMaterial({ color: team === 0 ? 0x1e242c : 0x2a1d19, roughness: 0.72, metalness: 0.16 });
+    var gear = new THREE.MeshStandardMaterial({ color: 0x15181b, roughness: 0.66, metalness: 0.28 });
+    var skin = new THREE.MeshStandardMaterial({ color: 0x8a6a52, roughness: 0.82, metalness: 0.02 });
+    var metal = new THREE.MeshStandardMaterial({ color: 0x22262b, roughness: 0.46, metalness: 0.7 });
+    var accent = new THREE.MeshStandardMaterial({ color: team === 0 ? 0x2f6f9e : 0x9e3b2f, roughness: 0.7, metalness: 0.1 });
+
+    function add(mesh, x, y, z, rx, ry, rz) {
+      mesh.position.set(x, y, z);
+      if (rx) mesh.rotation.x = rx;
+      if (ry) mesh.rotation.y = ry;
+      if (rz) mesh.rotation.z = rz;
+      mesh.castShadow = true; mesh.receiveShadow = false;
+      g.add(mesh); return mesh;
+    }
+    function bx(w, h, d, m, x, y, z, rx, ry, rz) {
+      return add(new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m), x, y, z, rx, ry, rz);
+    }
+    function cy(r1, r2, h, s, m, x, y, z, rx, ry, rz) {
+      return add(new THREE.Mesh(new THREE.CylinderGeometry(r1, r2, h, s), m), x, y, z, rx, ry, rz);
+    }
+
+    /* 骨盆 + 腰带 */
+    bx(0.34, 0.18, 0.24, clothDark, 0, 0.94, 0);
+    bx(0.36, 0.06, 0.26, gear, 0, 1.00, 0);
+    /* 躯干（胸 + 腹） */
+    bx(0.40, 0.30, 0.26, cloth, 0, 1.16, 0);
+    bx(0.42, 0.28, 0.27, cloth, 0, 1.42, 0);
+    /* 防弹背心（前后板 + 侧板 + 三格弹匣袋 + 无线电） */
+    bx(0.44, 0.40, 0.14, vest, 0, 1.36, 0.10);
+    bx(0.44, 0.40, 0.12, vest, 0, 1.36, -0.11);
+    bx(0.10, 0.34, 0.26, vest, -0.20, 1.36, 0);
+    bx(0.10, 0.34, 0.26, vest, 0.20, 1.36, 0);
+    for (var p = 0; p < 3; p++) bx(0.11, 0.14, 0.06, gear, -0.13 + p * 0.13, 1.24, 0.185);
+    bx(0.10, 0.12, 0.07, gear, 0.15, 1.42, 0.185);
+    bx(0.13, 0.16, 0.10, gear, -0.14, 1.44, -0.175);
+    cy(0.006, 0.006, 0.26, 6, metal, -0.14, 1.62, -0.175);
+    /* 肩甲 + 臂章 */
+    bx(0.14, 0.12, 0.22, vest, -0.25, 1.48, 0);
+    bx(0.14, 0.12, 0.22, vest, 0.25, 1.48, 0);
+    bx(0.02, 0.07, 0.09, accent, -0.325, 1.46, 0);
+    bx(0.02, 0.07, 0.09, accent, 0.325, 1.46, 0);
+    /* 脖子 + 头（面罩 + 头盔 + 夜视座 + 护目镜带） */
+    cy(0.055, 0.055, 0.10, 8, skin, 0, 1.60, 0);
+    add(new THREE.Mesh(new THREE.SphereGeometry(0.105, 12, 10), skin), 0, 1.70, 0.005);
+    bx(0.19, 0.10, 0.20, clothDark, 0, 1.655, 0.01);          // 面罩
+    add(new THREE.Mesh(new THREE.SphereGeometry(0.118, 12, 10, 0, 6.284, 0, 1.45), vest), 0, 1.715, 0); // 头盔
+    bx(0.20, 0.035, 0.055, gear, 0, 1.775, 0.075);            // 帽檐/导轨
+    bx(0.05, 0.05, 0.05, gear, 0, 1.775, 0.115);              // 夜视座
+    bx(0.215, 0.03, 0.215, gear, 0, 1.79, 0);                 // 顶轨
+    bx(0.20, 0.028, 0.02, gear, 0, 1.70, 0.105);              // 护目镜带
+    bx(0.055, 0.05, 0.02, metal, 0.10, 1.72, 0.02);           // 耳机
+    bx(0.055, 0.05, 0.02, metal, -0.10, 1.72, 0.02);
+    cy(0.004, 0.004, 0.12, 5, metal, 0.10, 1.68, 0.02);       // 天线
+    /* 手臂：上臂 + 前臂 + 手套，双手端枪 */
+    cy(0.055, 0.05, 0.26, 8, cloth, -0.26, 1.30, -0.03, 0.5, 0, 0.12);
+    cy(0.048, 0.045, 0.26, 8, clothDark, -0.22, 1.16, -0.22, 1.15, 0, 0.16);
+    bx(0.075, 0.075, 0.11, gear, -0.19, 1.10, -0.34);
+    cy(0.055, 0.05, 0.26, 8, cloth, 0.26, 1.30, -0.03, 0.55, 0, -0.12);
+    cy(0.048, 0.045, 0.26, 8, clothDark, 0.17, 1.18, -0.19, 1.2, 0, -0.10);
+    bx(0.075, 0.075, 0.11, gear, 0.10, 1.04, -0.28);
+    /* 步枪（机匣 + 护木 + 弹匣 + 光学 + 枪托） */
+    bx(0.055, 0.075, 0.34, metal, 0.03, 1.13, -0.42);
+    bx(0.050, 0.050, 0.22, gear, 0.03, 1.115, -0.62);
+    bx(0.030, 0.030, 0.16, metal, 0.03, 1.115, -0.75);
+    bx(0.045, 0.12, 0.07, gear, 0.03, 1.02, -0.44, 0.12, 0, 0);
+    bx(0.040, 0.040, 0.10, gear, 0.03, 1.19, -0.40);
+    bx(0.030, 0.030, 0.02, accent, 0.03, 1.215, -0.40);
+    bx(0.048, 0.065, 0.14, gear, 0.03, 1.12, -0.24);
+    /* 腿：大腿 + 小腿 + 护膝 + 战术靴 */
+    for (var i = 0; i < 2; i++) {
+      var sx = i ? 0.11 : -0.11;
+      cy(0.075, 0.065, 0.40, 8, cloth, sx, 0.74, 0.01, 0.06, 0, 0);
+      bx(0.15, 0.10, 0.16, gear, sx, 0.55, 0.02);
+      cy(0.062, 0.058, 0.36, 8, clothDark, sx, 0.34, 0.01, -0.04, 0, 0);
+      bx(0.10, 0.12, 0.06, gear, sx, 0.36, 0.075);
+      bx(0.115, 0.11, 0.28, gear, sx, 0.06, -0.03);
+      bx(0.12, 0.055, 0.10, gear, sx, 0.03, 0.10);
+    }
+    /* 肩灯 + 名字 */
+    var lamp = new THREE.Mesh(new THREE.SphereGeometry(0.030, 8, 8),
+      new THREE.MeshBasicMaterial({ color: team === 0 ? 0x6fd0ff : 0xff6a4a }));
+    lamp.position.set(0, 1.50, 0.19); g.add(lamp);
+    var nm = nameTag(name || '');
+    nm.position.y = 2.02; g.add(nm);
+    return g;
+  }

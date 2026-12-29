@@ -7775,6 +7775,1058 @@ errors ${window.__errors.length}${window.__errors.length?`
 
 </script>
 <script>
+/* ==== pvp layer ==== */
+/* =====================================================================
+   SALTLINE · PVP  (团队对抗 / 自由混战)
+   CODM 自定义房间风格大厅 + 玩家对玩家战斗层。
+   复用 mp.js 的传输（MQTT 信令 + WebRTC 直连）与/远端玩家模型。
+   ===================================================================== */
+(function () {
+  'use strict';
+  if (window.__PVP) return;
+
+  var sleep = function () { };
+  var G = null, T = null, V3 = null, NET = null, MPS = null, UI = null;
+
+  var PVP = window.__PVP = {
+    on: false,          // 处于 PvP 流程（大厅或对局）
+    phase: null,        // 'lobby' | 'match' | 'over'
+    want: false,        // 点过「团队对战」，等连上就进大厅
+    room: {
+      mode: 'team',     // 'team' | 'ffa'
+      kills: 30,        // 消灭上限
+      secs: 480,        // 对局时长（秒）
+      teamSize: 4
+    },
+    scores: [0, 0],
+    left: 0,
+    hp: {},             // pid -> hp（房主权威）
+    stat: {},           // pid -> {k, d}
+    dead: false,
+    deadT: 0,
+    respawnAt: null,
+    killer: '',
+    box: null,          // 重生点
+    lastFireT: 0,
+    feed: [],
+    tab: false,
+    t: 0, uiT: 0, scoreT: 0,
+    self: { name: '', team: 0 },
+    teamMap: {}
+  };
+
+  var TEAM_NAME = ['破袭队', '港务队'];
+  var TEAM_KEY = ['A', 'B'];
+  var TEAM_COL = ['#ffb347', '#64c8ff'];
+
+  function log() {
+    try { console.log.apply(console, ['[pvp]'].concat([].slice.call(arguments))); } catch (e) { }
+  }
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+  function mmss(s) { s = Math.max(0, Math.round(s)); return Math.floor(s / 60) + ':' + ('0' + (s % 60)).slice(-2); }
+
+  /* ------------------------------------------------------------ 房间模型 */
+  function members() {
+    // [{pid, name, team, host}]
+    var out = [{ pid: NET.pid, name: NET.name || 'BR-1', team: PVP.self.team | 0, host: true }];
+    if (PVP.self.team == null) PVP.self.team = 0;
+    out[0].team = PVP.self.team | 0;
+    NET.peers.forEach(function (p) {
+      out.push({ pid: p.pid, name: p.name, team: (p.team | 0) % 2, host: false });
+    });
+    return out;
+  }
+  function teamOf(pid) {
+    if (NET.role === 'host') {
+      if (pid === NET.pid) return PVP.self.team | 0;
+      var p = NET.peers.get(pid);
+      return p ? (p.team | 0) % 2 : 0;
+    }
+    if (pid === NET.pid) return PVP.self.team | 0;
+    var t = PVP.teamMap[pid];
+    return t == null ? 0 : (t | 0) % 2;
+  }
+  function nameOf(pid) {
+    if (pid === NET.pid) return NET.name;
+    if (NET.role === 'guest' && NET.host && pid === NET.host.pid) return NET.host.name;
+    var p = NET.peers.get(pid);
+    return p ? p.name : '?';
+  }
+  function roomState() {
+    return {
+      mode: PVP.room.mode, kills: PVP.room.kills, secs: PVP.room.secs,
+      mem: members().map(function (m) { return [m.pid, m.name, m.team, m.host ? 1 : 0]; })
+    };
+  }
+  function applyRoom(st) {
+    if (!st) return;
+    PVP.room.mode = st.mode === 'ffa' ? 'ffa' : 'team';
+    PVP.room.kills = st.kills | 0 || 30;
+    PVP.room.secs = st.secs | 0 || 480;
+    if (NET.role === 'guest') {
+      // 客人从房间名单里读自己的队伍 + 队伍表
+      var me = null;
+      PVP.teamMap = {};
+      (st.mem || []).forEach(function (r) {
+        if (r[0] === NET.pid) me = r;
+        PVP.teamMap[r[0]] = r[2] | 0;
+      });
+      if (me) PVP.self.team = me[2] | 0;
+      if (NET.host) NET.host.team = PVP.teamMap[NET.host.pid] | 0;
+    }
+    renderLobby();
+  }
+  function broadcastRoom() {
+    if (NET.role !== 'host') return;
+    NET.send({ t: 'pvproom', st: roomState() });
+    renderLobby();
+  }
+
+  /* --------------------------------------------------------------- 消息 */
+  function pickTeam() {
+    var c = [0, 0];
+    members().forEach(function (m) { c[m.team]++; });
+    return c[0] <= c[1] ? 0 : 1;
+  }
+
+  function onMsg(msg, from) {
+    if (!PVP.on) return false;
+    switch (msg.t) {
+      case 'join':
+        if (NET.role !== 'host') return false;
+        if (NET.peers.size >= 7) { NET.sendMqtt({ t: 'full', to: msg.pid }); return true; }
+        var p = NET.peers.get(msg.pid);
+        if (!p) {
+          p = NET.mkPeer(msg.pid, String(msg.nm || 'BR-?').slice(0, 10) || 'BR-?');
+          p.team = pickTeam();
+          NET.peers.set(msg.pid, p);
+          if (NET.ui && NET.ui.onPeerJoin) NET.ui.onPeerJoin(p);
+        }
+        NET.sendMqtt({ t: 'hi', pid: NET.pid, to: [msg.pid], nm: NET.name, st: { started: false, pvp: roomState() } });
+        broadcastRoom();
+        return true;
+      case 'hi':
+        if (msg.st && msg.st.pvp) { applyRoom(msg.st.pvp); }
+        return false;   // 交给 mp 处理（建 peer / WebRTC / adopt）
+      case 'pvproom':
+        if (NET.role === 'guest') applyRoom(msg.st);
+        return true;
+      case 'pvpteam':
+        if (NET.role !== 'host') return true;
+        var q = NET.peers.get(from);
+        if (q && msg.tm != null) { q.team = (msg.tm | 0) % 2; broadcastRoom(); }
+        else if (from === NET.pid) { }
+        return true;
+      case 'pvpstart':
+        startMatch(msg);
+        return true;
+      case 'pvphit':
+        if (NET.role !== 'host') return true;
+        hostHit(msg, from);
+        return true;
+      case 'pvphp':
+        if (msg.id === NET.pid) localHp(msg.hp, msg.by);
+        return true;
+      case 'pvpkill':
+        onKillMsg(msg);
+        return true;
+      case 'pvpscore':
+        PVP.scores = msg.sc || PVP.scores;
+        PVP.left = msg.left;
+        if (msg.p) {
+          msg.p.forEach(function (r) { PVP.stat[r[0]] = { k: r[1] | 0, d: r[2] | 0 }; });
+        }
+        paintScore();
+        return true;
+      case 'pvpover':
+        showOver(msg);
+        return true;
+      case 'pvpback':
+        if (NET.role === 'host') { PVP.hp[msg.id] = 100; }
+        return true;
+      case 'pvpquit':
+        if (NET.role === 'host') { NET.dropPeer(from, 'left'); broadcastRoom(); }
+        else if (from === (NET.host && NET.host.pid)) { leaveRoom(false); }
+        return true;
+      default:
+        return false;
+    }
+  }
+
+  /* --------------------------------------------------------- 命中判定 */
+  function raySphere(o, d, c, r) {
+    var ox = o.x - c.x, oy = o.y - c.y, oz = o.z - c.z;
+    var b = ox * d.x + oy * d.y + oz * d.z;
+    var cc = ox * ox + oy * oy + oz * oz - r * r;
+    var h = b * b - cc;
+    if (h < 0) return -1;
+    h = Math.sqrt(h);
+    var t1 = -b - h, t2 = -b + h;
+    if (t1 > 0.05) return t1;
+    if (t2 > 0.05) return t2;
+    return -1;
+  }
+
+  function hitscan() {
+    if (!G || !NET.role || PVP.phase !== 'match' || PVP.dead) return;
+    var P = G.player, cam = G.camera;
+    if (!P || !P.alive) return;
+    var origin = new V3(cam.position.x, cam.position.y, cam.position.z);
+    var dir = new V3(); cam.getWorldDirection(dir);
+    var world = null;
+    try { world = G.physics.raycast(origin, dir, 260); } catch (e) { }
+    var limit = world ? world.dist : 260;
+    var best = null, bestT = limit, bestHead = false;
+    var myTeam = teamOf(NET.pid);
+    var scan = PVP.scan = { role: NET.role, mode: PVP.room.mode, my: myTeam, limit: +limit.toFixed(1), p: [] };
+
+    NET.peers.forEach(function (p) {
+      var row = { pid: p.pid, al: p.st ? p.st.al : null, tm: teamOf(p.pid), t: null };
+      scan.p.push(row);
+      if (!p.st || !p.st.al) return;
+      if (PVP.room.mode === 'team' && teamOf(p.pid) === myTeam) return;
+      var bx = p.st.x, by = p.st.y, bz = p.st.z;
+      var t = raySphere(origin, dir, { x: bx, y: by + 1.62, z: bz }, 0.24);
+      var head = true;
+      if (t < 0) { t = raySphere(origin, dir, { x: bx, y: by + 1.12, z: bz }, 0.36); head = false; }
+      if (t < 0) { t = raySphere(origin, dir, { x: bx, y: by + 0.55, z: bz }, 0.34); head = false; }
+      row.t = +t.toFixed(2); row.head = head; row.pos = [+bx.toFixed(1), +by.toFixed(1), +bz.toFixed(1)];
+      if (t > 0 && t < bestT) { bestT = t; best = p; bestHead = head; }
+    });
+    if (!best) { scan.best = null; return; }
+    scan.best = best.pid; scan.bestT = +bestT.toFixed(2);
+
+    var dmg = bestHead ? 52 : 26;
+    if (G.hud && G.hud.hitmarker) { try { G.hud.hitmarker(bestHead); } catch (e) { } }
+    try {
+      G.events.emit('impact', {
+        point: new V3(origin.x + dir.x * bestT, origin.y + dir.y * bestT, origin.z + dir.z * bestT),
+        normal: dir.clone().negate(), dist: bestT, surface: 'player', enemy: null, dir: dir, from: 'player'
+      });
+    } catch (e) { }
+    // 房主自己开枪：本地即算（房主是权威计分端）；客人开枪：上报房主结算
+    if (NET.role === 'host') hostHit({ t: 'pvphit', to: best.pid, a: dmg, hs: bestHead ? 1 : 0 }, NET.pid);
+    else NET.send({ t: 'pvphit', to: best.pid, a: dmg, hs: bestHead ? 1 : 0 });
+  }
+
+  function hostHit(msg, from) {
+    var dst = msg.to;
+    if (!dst || dst === from) return;
+    if (PVP.hp[dst] == null) PVP.hp[dst] = 100;
+    PVP.hp[dst] -= Math.max(1, Math.min(80, msg.a | 0));
+    var myTeam = teamOf(from), vTeam = teamOf(dst);
+    if (PVP.room.mode === 'team' && myTeam === vTeam) { PVP.hp[dst] += Math.max(1, Math.min(80, msg.a | 0)); return; }  // 友伤无效
+    NET.send({ t: 'pvphp', id: dst, hp: Math.round(PVP.hp[dst]), by: from });
+    if (dst === NET.pid) localHp(Math.max(0, Math.round(PVP.hp[dst])), from);   // 房主自己被客人打中：本地扣血
+    if (PVP.hp[dst] <= 0) {
+      PVP.hp[dst] = 100;
+      PVP.scores[myTeam] = (PVP.scores[myTeam] | 0) + 1;
+      var s = PVP.stat[from] || (PVP.stat[from] = { k: 0, d: 0 });
+      s.k++;
+      var v = PVP.stat[dst] || (PVP.stat[dst] = { k: 0, d: 0 });
+      v.d++;
+      var killMsg = { t: 'pvpkill', by: from, vpid: dst, hs: msg.hs ? 1 : 0, sc: PVP.scores, left: PVP.left };
+      NET.send(killMsg);
+      onKillMsg(killMsg);            // 房主本地也记一条击杀流（send 不会回送自己）
+      pushScore();
+      if (PVP.scores[0] >= PVP.room.kills || PVP.scores[1] >= PVP.room.kills) { endMatch(); }
+    }
+  }
+
+  function localHp(hp, by) {
+    if (PVP.phase !== 'match' || PVP.dead) return;
+    var P = G.player;
+    if (!P || !P.alive) return;
+    if (hp <= 0) { killSelf(by); return; }
+    var d = P.health - hp;
+    if (d > 1) { try { P.damage(d, P.pos); } catch (e) { } }
+  }
+
+  function onKillMsg(msg) {
+    PVP.scores = msg.sc || PVP.scores;
+    if (msg.left != null) PVP.left = msg.left;
+    feedLine(nameOf(msg.by), nameOf(msg.vpid), msg.hs);
+    if (msg.vpid === NET.pid) { PVP.killer = nameOf(msg.by); }
+    paintScore();
+  }
+
+  /* ------------------------------------------------------- 死亡 / 重生 */
+  function killSelf(by) {
+    var P = G.player;
+    PVP.dead = true;
+    PVP.deadT = 3;
+    PVP.killer = nameOf(by) || '敌人';
+    try { G.player.damage(400, G.player.pos); } catch (e) { }
+    if (deadEl) {
+      deadEl.hidden = false;
+      var k = deadEl.querySelector('[data-f="pv-killer"]');
+      if (k) k.textContent = PVP.killer;
+    }
+    // 不动 hud.show：阵亡遮罩挂在 #ui 里，藏 HUD 会把它一起藏掉
+  }
+
+  function respawn() {
+    var P = G.player;
+    PVP.dead = false;
+    if (deadEl) deadEl.hidden = true;
+    var sp = PVP.box || spawnFor(NET.pid);
+    try { P.reset({ pos: new V3(sp[0], sp[1], sp[2]), yaw: sp[3] || 0 }); } catch (e) { }
+    try { if (G.hud && G.hud.show) G.hud.show(true); } catch (e) { }
+    NET.send({ t: 'pvpback', id: NET.pid });
+  }
+
+  /* ----------------------------------------------------------- 出生点 */
+  function anchors() {
+    var a = (G.level && G.level.playerStart) ? G.level.playerStart : null;
+    var ex = (G.level && G.level.extraction) ? G.level.extraction : null;
+    var A = a ? [a.pos.x, a.pos.y + 0.1, a.pos.z, a.yaw || 0] : [0, 0, 0, 0];
+    var B;
+    if (ex && ex.pos) {
+      var yaw = Math.atan2(-(A[0] - ex.pos.x), -(A[2] - ex.pos.z));
+      B = [ex.pos.x, ex.pos.y + 0.1, ex.pos.z, yaw];
+    } else {
+      B = [A[0] - 40, A[1], A[2] - 12, A[3] + Math.PI];
+    }
+    return [A, B];
+  }
+  function spawnFor(pid) {
+    var an = anchors();
+    var team = PVP.room.mode === 'ffa' ? (pid.length % 2) : teamOf(pid);
+    var base = an[team % 2];
+    // 同队按 pid 排序取自己在队内的序号，避免两人叠在同一个点
+    var mates = members().filter(function (m) { return (m.team | 0) === (team | 0); })
+      .sort(function (a, b) { return a.pid < b.pid ? -1 : (a.pid > b.pid ? 1 : 0); });
+    var idx = 0, n = mates.length || 1;
+    mates.forEach(function (m, k) { if (m.pid === pid) idx = k; });
+    var yaw = base[3] || 0;
+    var rx = Math.cos(yaw), rz = -Math.sin(yaw);            // 右向量
+    var fx = -Math.sin(yaw), fz = -Math.cos(yaw);           // 前向量
+    var lat = (idx - (n - 1) / 2) * 2.2;
+    var fwd = (idx % 2 ? 1.1 : -1.1);
+    return [base[0] + rx * lat + fx * fwd, base[1], base[2] + rz * lat + fz * fwd, yaw];
+  }
+  function spawnMap() {
+    var map = {};
+    members().forEach(function (m) { map[m.pid] = spawnFor(m.pid); });
+    return map;
+  }
+
+  /* ------------------------------------------------------------- 对局 */
+  function startMatch(msg) {
+    var cfg = msg || {};
+    if (cfg.mode) PVP.room.mode = cfg.mode;
+    if (cfg.kills) PVP.room.kills = cfg.kills;
+    if (cfg.secs) PVP.room.secs = cfg.secs;
+
+    PVP.phase = 'match';
+    PVP.on = true;
+    PVP.dead = false;
+    PVP.scores = [0, 0];
+    PVP.stat = {};
+    PVP.left = PVP.room.secs;
+    PVP.hp = {};
+    PVP.feed = [];
+    PVP.scoreT = 0; PVP.deadT = 0; PVP.killer = '';
+    members().forEach(function (m) { PVP.hp[m.pid] = 100; });
+    PVP.box = (cfg.spawns && cfg.spawns[NET.pid]) || spawnFor(NET.pid);
+
+    hideLobby();
+    if (endEl) endEl.hidden = true;
+    if (deadEl) deadEl.hidden = true;
+    try { if (G.hud && G.hud.clearRadio) G.hud.clearRadio(); } catch (e) { }
+
+    var st = G.game && G.game.state;
+    if (st === 'title' || st === 'complete' || st === 'intro') {
+      try { G.game.start({ skipIntro: true }); } catch (e) { log('start', e); }
+    }
+    MPS = window.__mp.MPS;
+    try { MPS.enemies.clear(); } catch (e) { }
+    try { G.enemies.clear(); } catch (e) { }
+
+    setTimeout(function () {
+      try { G.player.reset({ pos: new V3(PVP.box[0], PVP.box[1], PVP.box[2]), yaw: PVP.box[3] || 0 }); } catch (e) { }
+      try { G.enemies.clear(); } catch (e) { }
+      try {
+        G.hud.setObjective('');
+        G.hud.setRelays(0, 0);
+        G.hud.setMarkers([]);
+        G.hud.setPrompt(null);
+        G.hud.show(true);
+      } catch (e) { }
+      paintScore();
+      if (NET.role === 'host') pushScore(true);
+    }, 220);
+    document.body.classList.add('pv-in');
+  }
+
+  function hostStart() {
+    if (NET.role !== 'host') return;
+    if (NET.peers.size === 0 && !PVP.devForce) { toastPv('至少需要一名队友加入'); return; }
+    var sp = spawnMap();
+    NET.send({ t: 'pvpstart', mode: PVP.room.mode, kills: PVP.room.kills, secs: PVP.room.secs, spawns: sp });
+    startMatch({ mode: PVP.room.mode, kills: PVP.room.kills, secs: PVP.room.secs, spawns: sp });
+  }
+
+  function pushScore(force) {
+    if (NET.role !== 'host') return;
+    var p = [];
+    members().forEach(function (m) {
+      var s = PVP.stat[m.pid] || { k: 0, d: 0 };
+      p.push([m.pid, s.k | 0, s.d | 0]);
+    });
+    NET.send({ t: 'pvpscore', sc: PVP.scores, left: Math.round(PVP.left), p: p });
+    paintScore();
+  }
+
+  function endMatch() {
+    if (NET.role !== 'host') return;
+    var win = PVP.scores[0] === PVP.scores[1] ? 'draw' : (PVP.scores[0] > PVP.scores[1] ? 0 : 1);
+    NET.send({ t: 'pvpover', win: win, sc: PVP.scores, room: roomState() });
+    showOver({ win: win, sc: PVP.scores });
+  }
+
+  function showOver(msg) {
+    PVP.phase = 'over';
+    if (deadEl) deadEl.hidden = true;
+    if (!endEl) return;
+    endEl.hidden = false;
+    var w = msg.win, sc = msg.sc || PVP.scores;
+    var mine = teamOf(NET.pid);
+    var label = w === 'draw' ? '平局' : (w === mine ? '胜利' : '失败');
+    endEl.querySelector('[data-f="pv-end-h"]').textContent = label;
+    endEl.querySelector('[data-f="pv-end-s"]').textContent = PVP.room.mode === 'ffa'
+      ? '混战 · ' + sc[0] + ' / ' + sc[1]
+      : TEAM_NAME[0] + ' ' + sc[0] + '  :  ' + sc[1] + ' ' + TEAM_NAME[1];
+    var hb = endEl.querySelector('[data-act="pv-again"]');
+    if (hb) hb.hidden = NET.role !== 'host';
+    try { if (document.exitPointerLock) document.exitPointerLock(); } catch (e) { }
+  }
+
+  function backToLobby() {
+    if (NET.role === 'host') {
+      PVP.phase = 'lobby';
+      NET.send({ t: 'pvproom', st: roomState() });
+      NET.send({ t: 'pvpout' });
+    }
+    showLobby();
+  }
+
+  /* --------------------------------------------------------------- HUD */
+  function paintScore() {
+    if (!scoreEl) return;
+    var ff = PVP.room.mode === 'ffa';
+    scoreEl.hidden = !(PVP.phase === 'match' || PVP.phase === 'over');
+    scoreEl.classList.toggle('ffa', ff);
+    var a = scoreEl.querySelector('[data-f="pv-a"]');
+    var b = scoreEl.querySelector('[data-f="pv-b"]');
+    var t = scoreEl.querySelector('[data-f="pv-t"]');
+    if (a) a.textContent = PVP.scores[0] | 0;
+    if (b) b.textContent = PVP.scores[1] | 0;
+    if (t) t.textContent = mmss(PVP.left);
+  }
+
+  function feedLine(k, v, hs) {
+    if (!feedEl) return;
+    var d = document.createElement('div');
+    d.className = 'pv-feed-row';
+    d.innerHTML = '<b>' + esc(k) + '</b><i>' + (hs ? '爆头' : '') + '</i><b>' + esc(v) + '</b>';
+    feedEl.appendChild(d);
+    setTimeout(function () { d.classList.add('out'); }, 3600);
+    setTimeout(function () { if (d.parentNode) d.parentNode.removeChild(d); }, 4000);
+    while (feedEl.children.length > 5) feedEl.removeChild(feedEl.firstChild);
+  }
+
+  function tabBoard(show) {
+    if (!boardEl) return;
+    PVP.tab = !!show;
+    if (!show) { boardEl.hidden = true; return; }
+    var rows = members().map(function (m) {
+      var s = PVP.stat[m.pid] || { k: 0, d: 0 };
+      return '<tr class="' + (m.pid === NET.pid ? 'me' : '') + '"><td><i style="background:' + TEAM_COL[m.team] + '"></i>' + esc(m.name) + (m.host ? ' <em>房主</em>' : '') + '</td>' +
+        '<td>' + (s.k | 0) + '</td><td>' + (s.d | 0) + '</td><td>' + mmss(PVP.left) + '</td></tr>';
+    }).join('');
+    if (PVP.room.mode === 'ffa') {
+      boardEl.querySelector('[data-f="pv-board-t"]').textContent = '自由混战 · 比分 ' + PVP.scores[0] + ' / ' + PVP.scores[1];
+      boardEl.querySelector('thead').innerHTML = '<tr><th>干员</th><th>消灭</th><th>阵亡</th><th>剩余</th></tr>';
+    } else {
+      boardEl.querySelector('[data-f="pv-board-t"]').textContent = TEAM_NAME[0] + ' ' + PVP.scores[0] + ' : ' + PVP.scores[1] + ' ' + TEAM_NAME[1];
+      boardEl.querySelector('thead').innerHTML = '<tr><th>干员</th><th>消灭</th><th>阵亡</th><th>剩余</th></tr>';
+    }
+    boardEl.querySelector('tbody').innerHTML = rows;
+    boardEl.hidden = false;
+  }
+
+  function toastPv(msg) {
+    if (!toastEl) return;
+    var d = document.createElement('div');
+    d.className = 'mp-toast';
+    d.textContent = msg;
+    toastEl.appendChild(d);
+    setTimeout(function () { d.classList.add('out'); }, 1800);
+    setTimeout(function () { if (d.parentNode) d.parentNode.removeChild(d); }, 2200);
+    while (toastEl.children.length > 4) toastEl.removeChild(toastEl.firstChild);
+  }
+
+  /* ------------------------------------------------------------- 大厅 UI */
+  var lobbyEl = null, scoreEl = null, feedEl = null, boardEl = null, deadEl = null, endEl = null, toastEl = null;
+
+  function maskName(n) { return esc(n || 'BR-?'); }
+
+  function renderLobby() {
+    if (!lobbyEl) return;
+    var code = NET.code || '----';
+    var all = lobbyEl.querySelectorAll('[data-f="pv-code"]');
+    [].forEach.call(all, function (el) { el.textContent = code; });
+    var st = lobbyEl.querySelector('[data-f="pv-status"]');
+    if (st) st.textContent = (NET.role === 'host' ? '房间在线' : (NET.host && NET.host.ready ? '已直连' : '走中转')) + ' · ' + (1 + NET.peers.size) + ' 人';
+    var md = lobbyEl.querySelector('[data-f="pv-mode"]');
+    if (md) md.textContent = (PVP.room.mode === 'ffa' ? '自由混战' : '团队竞技') + ' · 盐线码头 B4';
+
+    [].forEach.call(lobbyEl.querySelectorAll('.pv-seg'), function (seg) {
+      var k = seg.dataset.k;
+      [].forEach.call(seg.querySelectorAll('button'), function (b) {
+        var v = b.dataset.v;
+        var on = (k === 'mode') ? (PVP.room.mode === v) :
+          (k === 'kills') ? (PVP.room.kills === (v | 0)) :
+            (PVP.room.secs === (v | 0));
+        b.classList.toggle('on', on);
+        b.disabled = NET.role !== 'host';
+      });
+    });
+
+    var teams = lobbyEl.querySelector('[data-f="pv-teams"]');
+    if (!teams) return;
+    if (PVP.room.mode === 'ffa') {
+      var rows = members().map(function (m) {
+        return slotHtml(m);
+      }).join('');
+      teams.innerHTML = '<div class="pv-team"><div class="pv-th"><b>自由混战</b><span>各自为战 · ' + members().length + '/' + 8 + '</span></div><div class="pv-slots">' + rows + '</div></div>';
+    } else {
+      var t0 = members().filter(function (m) { return m.team === 0; });
+      var t1 = members().filter(function (m) { return m.team === 1; });
+      teams.innerHTML =
+        '<div class="pv-team t0"><div class="pv-th"><b>' + TEAM_NAME[0] + '</b><span>' + t0.length + '/' + PVP.room.teamSize + '</span></div><div class="pv-slots">' +
+        slots(t0, 0) + '</div></div>' +
+        '<div class="pv-vs"><span>VS</span></div>' +
+        '<div class="pv-team t1"><div class="pv-th"><b>' + TEAM_NAME[1] + '</b><span>' + t1.length + '/' + PVP.room.teamSize + '</span></div><div class="pv-slots">' +
+        slots(t1, 1) + '</div></div>';
+    }
+
+    var sb = lobbyEl.querySelector('[data-act="pv-start"]');
+    if (sb) {
+      sb.disabled = NET.role !== 'host';
+      sb.textContent = NET.role === 'host' ? '开始游戏' : '等待房主开始';
+    }
+    var hint = lobbyEl.querySelector('[data-f="pv-hint"]');
+    if (hint) hint.textContent = NET.role === 'host' ? '点自己的格子换队 · 点别人可把他调到对面' : '点自己的格子可换队';
+  }
+
+  function slots(list, team) {
+    var out = '', n = PVP.room.teamSize;
+    for (var i = 0; i < n; i++) {
+      var m = list[i];
+      out += m ? slotHtml(m) : '<div class="pv-slot empty"><s></s><b>空位</b></div>';
+    }
+    return out;
+  }
+
+  function slotHtml(m) {
+    var me = m.pid === NET.pid;
+    return '<div class="pv-slot ' + (me ? 'me ' : '') + 't' + (m.team | 0) + '" data-pid="' + esc(m.pid) + '">' +
+      '<i style="background:' + TEAM_COL[m.team | 0] + '"></i>' +
+      '<b>' + maskName(m.name) + '</b>' +
+      '<em>' + (m.host ? '房主' : (me ? '你' : (PVP.room.mode === 'ffa' ? '' : TEAM_NAME[m.team | 0]))) + '</em>' +
+      '</div>';
+  }
+
+  function showLobby() {
+    if (!lobbyEl) return;
+    try { G.game.menus.show('pvp'); } catch (e) { }
+    PVP.phase = 'lobby';
+    renderLobby();
+    if (scoreEl) scoreEl.hidden = true;
+    document.body.classList.remove('pv-in');
+  }
+  function hideLobby() {
+    try { G.game.menus.show('none'); } catch (e) { }
+  }
+
+  /* ------------------------------------------------------------- 大厅交互 */
+  function lobbyClick(ev) {
+    var t = ev.target;
+    var btn = t.closest ? t.closest('button,[data-pid]') : null;
+    if (!btn) return;
+
+    if (btn.dataset.pid) {
+      var pid = btn.dataset.pid;
+      if (!pid) return;
+      if (pid === NET.pid) {
+        var myTeam = teamOf(NET.pid);
+        NET.send({ t: 'pvpteam', tm: 1 - myTeam });
+        if (NET.role === 'host') { PVP.self.team = 1 - myTeam; broadcastRoom(); }
+      } else if (NET.role === 'host') {
+        var p = NET.peers.get(pid);
+        if (p) { p.team = 1 - (p.team | 0); broadcastRoom(); }
+      } else {
+        toastPv('只有房主能调整别人');
+      }
+      return;
+    }
+
+    var seg = btn.closest ? btn.closest('.pv-seg') : null;
+    if (seg) {
+      if (NET.role !== 'host') { toastPv('只有房主能改设置'); return; }
+      var k = seg.dataset.k, v = btn.dataset.v;
+      if (k === 'mode') PVP.room.mode = v === 'ffa' ? 'ffa' : 'team';
+      else if (k === 'kills') PVP.room.kills = v | 0;
+      else if (k === 'secs') PVP.room.secs = v | 0;
+      broadcastRoom();
+      return;
+    }
+
+    var act = btn.dataset.act;
+    if (act === 'pv-start') hostStart();
+    else if (act === 'pv-copy') copyCode();
+    else if (act === 'pv-leave') leaveRoom();
+    else if (act === 'pv-again') { if (NET.role === 'host') hostStart(); }
+    else if (act === 'pv-out') { if (endEl) endEl.hidden = true; backToLobby(); }
+  }
+
+  function copyCode() {
+    var code = NET.code || '';
+    try {
+      navigator.clipboard.writeText(code);
+      toastPv('房间码已复制 · ' + code);
+    } catch (e) { toastPv('房间码：' + code); }
+  }
+
+  function leaveRoom(send) {
+    if (send !== false && NET.role) {
+      try { NET.send({ t: 'pvpquit' }); } catch (e) { }
+    }
+    PVP.on = false; PVP.phase = null; PVP.want = false;
+    if (scoreEl) scoreEl.hidden = true;
+    if (deadEl) deadEl.hidden = true;
+    if (endEl) endEl.hidden = true;
+    document.body.classList.remove('pv-in');
+    try { NET.leave(); } catch (e) { }
+    try { G.game.menus.show('title'); } catch (e) { }
+  }
+
+  /* ------------------------------------------------- 大厅入口（并入合作页） */
+  function buildEntry() {
+    var coop = document.querySelector('.m-screen[data-s="coop"]');
+    if (!coop) return;
+    var pick = coop.querySelector('[data-pane="pick"]');
+    if (pick && !pick.querySelector('.pv-modes')) {
+      var bar = document.createElement('div');
+      bar.className = 'pv-modes';
+      bar.innerHTML = '<button class="pv-mode-btn on" data-act="pvm-coop">合作突入</button><button class="pv-mode-btn" data-act="pvm-pvp">团队对战</button>';
+      pick.insertBefore(bar, pick.firstChild);
+    }
+    // PvP 的选择面板
+    if (!coop.querySelector('[data-pane="pvppick"]')) {
+      var pane = document.createElement('div');
+      pane.className = 'mp-pane';
+      pane.setAttribute('data-pane', 'pvppick');
+      pane.hidden = true;
+      pane.innerHTML =
+        '<p class="m-line">玩家对玩家：两队在同一座码头上互相猎杀。房间由房主配置，可换队、可多人，最多 8 名干员。</p>' +
+        '<div class="m-actions col">' +
+        '  <button class="btn primary" data-act="pvp-host">建立房间</button>' +
+        '  <button class="btn" data-act="pvp-join">用房间码加入</button>' +
+        '  <button class="btn" data-act="pvm-back">返回</button>' +
+        '</div>' +
+        '<p class="m-line" style="margin-top:10px">房主可改消灭上限与对局时长，开局前谁都能换队。</p>';
+      pick.parentNode.insertBefore(pane, pick.nextSibling);
+    }
+  }
+
+  function showPane(name) {
+    var coop = document.querySelector('.m-screen[data-s="coop"]');
+    if (!coop) return;
+    [].forEach.call(coop.querySelectorAll('[data-pane]'), function (el) { el.hidden = el.dataset.pane !== name; });
+    var title = coop.querySelector('.m-h');
+    if (title) {
+      var map = { pick: '合作', pvppick: '团队对战', join: '加入房间', host: '小队已建立' };
+      title.textContent = map[name] || '合作';
+    }
+  }
+
+  function pvpHost() {
+    if (!NET.name) NET.name = 'BR-1';
+    var code = randomCode();
+    PVP.want = true; PVP.on = true; PVP.phase = 'lobby';
+    PVP.self.team = 0;
+    NET.begin('host', code, NET.name);
+    NET.code = code;
+    showLobby();
+  }
+
+  function pvpJoin() {
+    showPane('join');
+    var inp = document.getElementById('mp-code');
+    setTimeout(function () {
+      if (inp) inp.focus();
+      var st = document.querySelector('.m-screen[data-s="coop"] [data-f="mp-status"]');
+      if (st) st.textContent = '输入 4 位房间码';
+    }, 50);
+  }
+
+  function randomCode() {
+    var CH = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', s = '';
+    for (var i = 0; i < 4; i++) s += CH[(Math.random() * CH.length) | 0];
+    return s;
+  }
+
+  /* --------------------------------------------------------------- 样式 */
+  var CSS = [
+    '.menu[data-screen="pvp"] .m-pvp{display:block}',
+    '.pv-modes{display:flex;gap:0;margin-bottom:14px;border:1px solid rgba(238,229,214,.16)}',
+    '.pv-modes .pv-mode-btn{flex:1;padding:9px 6px;background:none;border:0;color:var(--bone-dim);font:500 12px/1 var(--f-label);letter-spacing:.2em;cursor:pointer}',
+    '.pv-modes .pv-mode-btn.on{background:var(--signal);color:#14110c;font-weight:700}',
+    '.m-pvp{width:min(1080px,94vw);max-height:88vh;overflow:auto}',
+    '.pv-top{display:flex;align-items:center;gap:14px;padding-bottom:10px;border-bottom:1px solid rgba(238,229,214,.16)}',
+    '.pv-id{display:flex;align-items:baseline;gap:8px;font:600 12px/1 var(--f-label);letter-spacing:.2em;color:var(--bone-dim);text-transform:uppercase}',
+    '.pv-id b{font:700 22px/1 var(--f-display);letter-spacing:.16em;color:var(--signal)}',
+    '.pv-mode{flex:1;text-align:center;font:600 11px/1 var(--f-label);letter-spacing:.24em;color:var(--bone-dim);text-transform:uppercase}',
+    '.pv-body{display:grid;grid-template-columns:190px minmax(0,1fr) 190px;gap:16px;margin-top:14px}',
+    '@media (max-width:820px){.pv-body{grid-template-columns:1fr}.pv-side{order:3}}',
+    '.pv-h{font:600 10px/1 var(--f-label);letter-spacing:.26em;color:var(--bone-dim);text-transform:uppercase;margin-bottom:8px}',
+    '.pv-row{margin-bottom:12px}',
+    '.pv-row>span{display:block;font:500 10px/1.4 var(--f-label);letter-spacing:.14em;color:var(--bone-dim);margin-bottom:5px}',
+    '.pv-seg{display:flex;border:1px solid rgba(238,229,214,.18)}',
+    '.pv-seg button{flex:1;padding:7px 4px;background:none;border:0;border-right:1px solid rgba(238,229,214,.12);color:var(--bone);font:600 11px/1 var(--f-label);letter-spacing:.1em;cursor:pointer}',
+    '.pv-seg button:last-child{border-right:0}',
+    '.pv-seg button.on{background:rgba(255,179,71,.92);color:#14110c}',
+    '.pv-seg button:disabled{opacity:.42;cursor:not-allowed}',
+    '.pv-note{font:500 10px/1.5 var(--f-mono);color:var(--bone-dim);letter-spacing:.04em;margin:0}',
+    '.pv-teams{display:flex;flex-direction:column;gap:8px}',
+    '.pv-team{border:1px solid rgba(238,229,214,.14);background:rgba(12,14,16,.55);padding:10px}',
+    '.pv-team.t1{border-color:rgba(100,200,255,.3)}',
+    '.pv-team.t0{border-color:rgba(255,179,71,.3)}',
+    '.pv-th{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:8px}',
+    '.pv-th b{font:700 13px/1 var(--f-display);letter-spacing:.14em;text-transform:uppercase;color:var(--bone)}',
+    '.pv-th span{font:500 10px/1 var(--f-mono);color:var(--bone-dim)}',
+    '.pv-slots{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}',
+    '.pv-slot{position:relative;display:flex;flex-direction:column;gap:3px;padding:8px 7px 7px;border:1px solid rgba(238,229,214,.12);background:rgba(20,23,26,.7);cursor:pointer;overflow:hidden}',
+    '.pv-slot:hover{border-color:rgba(238,229,214,.4)}',
+    '.pv-slot i{width:100%;height:2px;background:var(--bone-dim)}',
+    '.pv-slot b{font:600 11px/1.2 var(--f-mono);letter-spacing:.04em;color:var(--bone);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+    '.pv-slot em{font:500 9px/1 var(--f-label);letter-spacing:.12em;color:var(--bone-dim);font-style:normal}',
+    '.pv-slot.me{border-color:var(--signal)}',
+    '.pv-slot.me b::after{content:" ◂";color:var(--signal)}',
+    '.pv-slot.empty{opacity:.55;cursor:default;min-height:54px;justify-content:flex-end}',
+    '.pv-slot.empty s{position:absolute;left:0;right:0;top:4px;bottom:15px;background:url("data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 40 40\'%3E%3Ccircle cx=\'20\' cy=\'12.5\' r=\'6.6\' fill=\'%23eee5d6\'/%3E%3Cpath d=\'M4.5 40c0-9 6.9-13.2 15.5-13.2S35.5 31 35.5 40z\' fill=\'%23eee5d6\'/%3E%3C/svg%3E") center bottom/contain no-repeat;opacity:.2}',
+    '.pv-vs{display:flex;align-items:center;gap:8px;justify-content:center}',
+    '.pv-vs:before,.pv-vs:after{content:"";flex:1;height:1px;background:linear-gradient(90deg,transparent,rgba(238,229,214,.3),transparent)}',
+    '.pv-vs span{font:700 14px/1 var(--f-display);letter-spacing:.2em;color:var(--bone-dim)}',
+    '.pv-side{display:flex;flex-direction:column;gap:10px}',
+    '.pv-code{font:700 26px/1 var(--f-display);letter-spacing:.3em;color:var(--signal)}',
+    '.pv-foot{display:flex;gap:10px;align-items:center;margin-top:14px;padding-top:12px;border-top:1px solid rgba(238,229,214,.16)}',
+    '.pv-foot .pv-hint{flex:1;font:500 10px/1.4 var(--f-mono);color:var(--bone-dim)}',
+    '.pv-foot .btn{margin:0}',
+    /* 比分 / 击杀信息 / 阵亡 / 结算 */
+    '.pv-score{position:absolute;left:50%;top:calc(74px + var(--sat));transform:translateX(-50%);display:flex;align-items:center;gap:12px;padding:5px 14px 4px;background:rgba(9,11,13,.62);border:1px solid rgba(238,229,214,.14);border-top:2px solid var(--signal);font:700 15px/1 var(--f-display);letter-spacing:.14em;color:var(--bone);text-shadow:var(--shadow);pointer-events:none}',
+    '.pv-score[hidden]{display:none}',
+    '.pv-score b{min-width:30px;text-align:center;font-size:26px}',
+    '.pv-score .a{color:#ffb347}.pv-score .b{color:#64c8ff}',
+    '.pv-score .t{font:600 11px/1 var(--f-mono);color:var(--bone-dim);letter-spacing:.1em}',
+    '.pv-feed{position:absolute;right:calc(var(--gr) + 8px);top:calc(96px + var(--sat));display:flex;flex-direction:column;gap:4px;align-items:flex-end;pointer-events:none}',
+    '.pv-feed-row{display:flex;gap:6px;align-items:center;padding:4px 8px;background:rgba(11,13,15,.72);border-right:2px solid var(--signal);font:600 10px/1 var(--f-mono);letter-spacing:.06em;color:var(--bone);transition:opacity .4s}',
+    '.pv-feed-row i{font-style:normal;font-size:9px;color:#ffb347}',
+    '.pv-feed-row.out{opacity:0}',
+    '.pv-dead{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;background:rgba(6,7,8,.72);backdrop-filter:blur(2px);z-index:60}',
+    '.pv-dead[hidden]{display:none}',
+    '.pv-in .h-cm,.pv-in .h-wm{display:none!important}',   /* 对战里不显示战役目标箭头 */
+    '.pv-dead .k{font:600 10px/1 var(--f-label);letter-spacing:.3em;color:var(--bone-dim);text-transform:uppercase}',
+    '.pv-dead .h{font:700 34px/1 var(--f-display);letter-spacing:.06em;color:#e0523f}',
+    '.pv-dead .s{font:500 11px/1.5 var(--f-mono);color:var(--bone-dim)}',
+    '.pv-dead .n{font:700 22px/1 var(--f-display);color:var(--signal)}',
+    '.pv-end{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:rgba(6,7,8,.82);z-index:61}',
+    '.pv-end[hidden]{display:none}',
+    '.pv-end .k{font:600 10px/1 var(--f-label);letter-spacing:.3em;color:var(--bone-dim)}',
+    '.pv-end .h{font:700 44px/1 var(--f-display);letter-spacing:.1em;color:var(--bone)}',
+    '.pv-end .s{font:600 12px/1 var(--f-mono);letter-spacing:.08em;color:var(--bone-dim)}',
+    '.pv-end .row{display:flex;gap:10px;margin-top:6px}',
+    '.pv-board{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);min-width:min(560px,86vw);background:rgba(9,11,13,.92);border:1px solid rgba(238,229,214,.2);padding:14px 16px;z-index:8}',
+    '.pv-board[hidden]{display:none}',
+    '.pv-board h4{margin:0 0 10px;font:700 13px/1 var(--f-display);letter-spacing:.14em;color:var(--bone)}',
+    '.pv-board table{width:100%;border-collapse:collapse;font:500 11px/1.6 var(--f-mono);color:var(--bone)}',
+    '.pv-board th{text-align:left;font:600 9px/1 var(--f-label);letter-spacing:.16em;color:var(--bone-dim);padding-bottom:6px}',
+    '.pv-board td{padding:3px 6px 3px 0;border-top:1px solid rgba(238,229,214,.08)}',
+    '.pv-board tr.me td{color:var(--signal)}',
+    '.pv-board td i{display:inline-block;width:6px;height:6px;margin-right:6px;vertical-align:middle}',
+    '.pv-board em{font-style:normal;color:var(--bone-dim);font-size:9px;letter-spacing:.1em}'
+  ].join('\n');
+
+  var LOBBY_HTML = [
+    '<div class="m-k">PVP · Saltline terminal</div>',
+    '<div class="pv-top">',
+    '  <div class="pv-id"><span>房间ID</span><b data-f="pv-code">----</b></div>',
+    '  <div class="pv-mode" data-f="pv-mode">团队竞技 · 盐线码头 B4</div>',
+    '  <button class="btn small" data-act="pv-copy">邀请好友</button>',
+    '</div>',
+    '<div class="pv-body">',
+    '  <div class="pv-set">',
+    '    <div class="pv-h">比赛设置</div>',
+    '    <div class="pv-row"><span>获胜所需消灭数</span><div class="pv-seg" data-k="kills">',
+    '      <button data-v="20">20</button><button data-v="30">30</button><button data-v="50">50</button></div></div>',
+    '    <div class="pv-row"><span>最长对局时间</span><div class="pv-seg" data-k="secs">',
+    '      <button data-v="300">5 分</button><button data-v="480">8 分</button><button data-v="600">10 分</button></div></div>',
+    '    <div class="pv-row"><span>模式</span><div class="pv-seg" data-k="mode">',
+    '      <button data-v="team">团队</button><button data-v="ffa">混战</button></div></div>',
+    '    <p class="pv-note">仅房主可改，改动立刻同步给全房。</p>',
+    '  </div>',
+    '  <div class="pv-teams" data-f="pv-teams"></div>',
+    '  <div class="pv-side">',
+    '    <div><div class="pv-h">房间码</div><div class="pv-code" data-f="pv-code">----</div></div>',
+    '    <p class="pv-note">念给朋友，让他点「团队对战 → 用房间码加入」。</p>',
+    '    <div><div class="pv-h">链路</div><p class="pv-note" data-f="pv-status">等待玩家</p></div>',
+    '    <div><div class="pv-h">地图</div><p class="pv-note">盐线码头 · 4 号泊位 · 夜</p></div>',
+    '  </div>',
+    '</div>',
+    '<div class="pv-foot">',
+    '  <span class="pv-hint" data-f="pv-hint"></span>',
+    '  <button class="btn primary" data-act="pv-start">开始游戏</button>',
+    '  <button class="btn" data-act="pv-leave">离开</button>',
+    '</div>'
+  ].join('');
+
+  /* ------------------------------------------------------------ 构建 */
+  function buildUI() {
+    if (!document.getElementById('pv-style')) {
+      var st = document.createElement('style');
+      st.id = 'pv-style';
+      st.textContent = CSS;
+      document.head.appendChild(st);
+    }
+    var menu = G.game.menus.root;
+    if (!document.querySelector('.m-pvp')) {
+      lobbyEl = document.createElement('section');
+      lobbyEl.className = 'm-screen m-card m-pvp';
+      lobbyEl.setAttribute('data-s', 'pvp');
+      lobbyEl.innerHTML = LOBBY_HTML;
+      menu.appendChild(lobbyEl);
+      lobbyEl.addEventListener('click', lobbyClick);
+    } else lobbyEl = document.querySelector('.m-pvp');
+
+    var uiRoot = document.getElementById('ui') || document.body;
+
+    if (!scoreEl) {
+      scoreEl = document.createElement('div');
+      scoreEl.className = 'pv-score';
+      scoreEl.hidden = true;
+      scoreEl.innerHTML = '<b class="a" data-f="pv-a">0</b><span class="t" data-f="pv-t">8:00</span><b class="b" data-f="pv-b">0</b>';
+      uiRoot.appendChild(scoreEl);
+    }
+    if (!feedEl) {
+      feedEl = document.createElement('div');
+      feedEl.className = 'pv-feed';
+      uiRoot.appendChild(feedEl);
+    }
+    if (!boardEl) {
+      boardEl = document.createElement('div');
+      boardEl.className = 'pv-board';
+      boardEl.hidden = true;
+      boardEl.innerHTML = '<h4 data-f="pv-board-t">对局数据</h4><table><thead><tr><th>干员</th><th>消灭</th><th>阵亡</th><th>剩余</th></tr></thead><tbody></tbody></table>';
+      uiRoot.appendChild(boardEl);
+    }
+    if (!deadEl) {
+      deadEl = document.createElement('div');
+      deadEl.className = 'pv-dead';
+      deadEl.hidden = true;
+      deadEl.innerHTML = '<div class="k">被消灭</div><div class="h">阵亡</div>' +
+        '<div class="s">击杀者 <b data-f="pv-killer">?</b></div>' +
+        '<div class="n" data-f="pv-dt" style="font:700 32px/1 var(--f-display);color:var(--signal)">3</div><div class="s">秒后重生</div>';
+      uiRoot.appendChild(deadEl);
+    }
+    if (!endEl) {
+      endEl = document.createElement('div');
+      endEl.className = 'pv-end';
+      endEl.hidden = true;
+      endEl.innerHTML = '<div class="k">对局结束</div><div class="h" data-f="pv-end-h">胜利</div>' +
+        '<div class="s" data-f="pv-end-s"></div>' +
+        '<div class="row"><button class="btn primary" data-act="pv-again">再来一局</button>' +
+        '<button class="btn" data-act="pv-out">返回房间</button>' +
+        '<button class="btn" data-act="pv-leave">离开</button></div>';
+      endEl.addEventListener('click', lobbyClick);
+      uiRoot.appendChild(endEl);
+    }
+    if (!toastEl) toastEl = document.querySelector('.mp-toasts');
+
+    buildEntry();
+
+    var coop = document.querySelector('.m-screen[data-s="coop"]');
+    if (coop && !coop.dataset.pvBound) {
+      coop.dataset.pvBound = '1';
+      coop.addEventListener('click', function (ev) {
+        var btn = ev.target.closest ? ev.target.closest('button') : null;
+        if (!btn) return;
+        var act = btn.dataset.act;
+        if (act === 'pvm-coop') {
+          [].forEach.call(coop.querySelectorAll('.pv-mode-btn'), function (b) { b.classList.toggle('on', b.dataset.act === 'pvm-coop'); });
+          showPane('pick');
+        } else if (act === 'pvm-pvp') {
+          [].forEach.call(coop.querySelectorAll('.pv-mode-btn'), function (b) { b.classList.toggle('on', b.dataset.act === 'pvm-pvp'); });
+          PVP.want = true;
+          showPane('pvppick');
+        } else if (act === 'pvm-back') {
+          [].forEach.call(coop.querySelectorAll('.pv-mode-btn'), function (b) { b.classList.toggle('on', b.dataset.act === 'pvm-coop'); });
+          PVP.want = false;
+          showPane('pick');
+        } else if (act === 'pvp-host') {
+          pvpHost();
+        } else if (act === 'pvp-join') {
+          pvpJoin();
+        }
+      }, true);
+    }
+  }
+
+  /* ------------------------------------------------------------- 钩子 */
+  function hookAll() {
+    NET = window.__mp.NET;
+    MPS = window.__mp.MPS;
+    UI = window.__mp.UI;
+
+    // 拦截未知消息（mp.handle 只认识合作那套）
+    var origHandle = NET.handle;
+    NET.handle = function (msg, from) {
+      try { if (onMsg(msg, from)) return; } catch (e) { log('onMsg threw', e && e.message); }
+      return origHandle.call(NET, msg, from);
+    };
+
+    // 有人连上时，如果在对战流程里就进大厅
+    var origLinked = UI.onLinked;
+    UI.onLinked = function (hostName, started) {
+      var r = origLinked.apply(UI, arguments);
+      if (PVP.want || PVP.on) {
+        PVP.on = true;
+        PVP.phase = 'lobby';
+        setTimeout(showLobby, 60);
+      }
+      return r;
+    };
+
+    var origJoin = UI.onPeerJoin;
+    UI.onPeerJoin = function (p) {
+      var r = origJoin.apply(UI, arguments);
+      if (PVP.on) { if (p && p.team == null) p.team = pickTeam(); renderLobby(); }
+      return r;
+    };
+
+    // 敌人：对战期间一律不刷
+    var rawSpawn = G.enemies.spawn;
+    G.enemies.spawn = function (type, pos, opts) {
+      if (PVP.phase === 'match') return null;
+      return rawSpawn.call(G.enemies, type, pos, opts);
+    };
+
+    // 事件：目标/撤离/死亡
+    var origEmit = G.events.emit;
+    G.events.emit = function (name, payload) {
+      if (PVP.on) {
+        if (name === 'objective:done') return;
+        if (name === 'extraction:reached') return;
+        if (name === 'player:dead' && PVP.phase === 'match') {
+          if (!PVP.dead) {
+            PVP.dead = true; PVP.deadT = 3;
+            if (deadEl) { deadEl.hidden = false;
+              var k = deadEl.querySelector('[data-f="pv-killer"]');
+              if (k) k.textContent = PVP.killer || '敌人';
+            }
+          }
+          return;   // 吞掉，别让单机死亡页弹出来
+        }
+      }
+      return origEmit(name, payload);
+    };
+
+    // 开火时做一次命中判定
+    var origEmit2 = G.events.emit;
+    G.events.emit = function (name, payload) {
+      if (name === 'weapon:fire' && PVP.on && PVP.phase === 'match') {
+        try { hitscan(); } catch (e) { log('hitscan', e && e.message); }
+      }
+      return origEmit2.apply(G.events, arguments);
+    };
+
+    // 每帧
+    var hudUpdate = G.hud.update;
+    G.hud.update = function (dt) {
+      hudUpdate.call(G.hud, dt);
+      try { tick(dt); } catch (e) { if (!tick.err) { tick.err = 1; log('tick threw', e && e.message); } }
+    };
+
+    // 对战期间屏蔽战役电台/提示（"中继还在通电…"这类台词不该出现在 PK 里）
+    ['radio', 'message', 'warn'].forEach(function (k) {
+      var f = G.hud[k];
+      if (typeof f !== 'function') return;
+      G.hud[k] = function () {
+        if (PVP.on && (PVP.phase === 'match' || PVP.phase === 'over')) return;
+        return f.apply(G.hud, arguments);
+      };
+    });
+
+    // Tab 面板
+    window.addEventListener('keydown', function (e) {
+      if (!PVP.on || PVP.phase !== 'match') return;
+      if (e.code === 'Tab') { e.preventDefault(); tabBoard(true); }
+    }, true);
+    window.addEventListener('keyup', function (e) {
+      if (e.code === 'Tab') { tabBoard(false); }
+    }, true);
+  }
+
+  function tick(dt) {
+    if (!PVP.on || !NET.role) return;
+    PVP.t += dt;
+
+    if (PVP.phase === 'match') {
+      if (PVP.dead) {
+        PVP.deadT -= dt;
+        var dtEl = deadEl && deadEl.querySelector('[data-f="pv-dt"]');
+        if (dtEl) dtEl.textContent = Math.max(0, Math.ceil(PVP.deadT));
+        if (PVP.deadT <= 0) respawn();
+      }
+      if (NET.role === 'host') {
+        PVP.left -= dt;
+        PVP.scoreT -= dt;
+        if (PVP.scoreT <= 0) { PVP.scoreT = 0.5; pushScore(); }
+        if (PVP.left <= 0) { PVP.left = 0; endMatch(); }
+      }
+      paintScore();
+    }
+
+    if (PVP.uiT > 0) { PVP.uiT -= dt; return; }
+    PVP.uiT = 0.5;
+    if (PVP.phase === 'lobby' || PVP.phase === 'over') renderLobby();
+  }
+
+  /* ------------------------------------------------------------- 启动 */
+  var boot = setInterval(function () {
+    if (!window.__mp || !window.__G || !(window.__frames | 0)) return;
+    clearInterval(boot);
+    G = window.__G; T = G.THREE; V3 = T.Vector3;
+    try {
+      buildUI();
+      hookAll();
+      PVP.dev = {
+        open: function () { PVP.on = true; PVP.want = true; PVP.phase = 'lobby'; showLobby(); },
+        start: hostStart,
+        force: function (v) { PVP.devForce = !!v; },
+        hitscan: hitscan,
+        room: function () { return roomState(); },
+        kill: function () { killSelf(); }
+      };
+      log('pvp layer ready');
+    } catch (e) { log('init failed', e && e.message); console.error(e); }
+  }, 300);
+})();
+
+</script>
+<script>
 /* ==== zh layer ==== */
 /* =====================================================================
    SALTLINE · 中文化层 (appended last)

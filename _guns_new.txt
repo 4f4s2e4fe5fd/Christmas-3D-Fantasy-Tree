@@ -1,0 +1,233 @@
+  /* ---- 第一人称手臂（玩家模型） ---- */
+  function buildArm(handPos, dir, hasSleeve) {
+    var grp = new THREE.Group();
+    grp.position.copy(handPos);
+    grp.userData.noStock = true;
+    var d = dir.clone().normalize();
+    // 手套（手掌 + 手指压条 + 拇指）
+    var palm = box(0.058, 0.062, 0.078, MAT.glove, 0, 0, 0.006); grp.add(palm);
+    var fingers = box(0.056, 0.026, 0.046, MAT.glove, 0, -0.020, -0.030); grp.add(fingers);
+    var thumb = box(0.024, 0.024, 0.048, MAT.glove, 0.030, 0.004, -0.012); grp.add(thumb);
+    var cuff = box(0.062, 0.050, 0.030, MAT.cuff, 0, 0, 0.052); grp.add(cuff);
+    // 前臂（锥形圆柱，沿 dir 指向镜头后方）
+    var len = 0.32;
+    var fore = cyl(0.040, 0.050, len, 12, MAT.sleeve, 0, 0, 0);
+    fore.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d);
+    fore.position.copy(d.clone().multiplyScalar(len * 0.5 + 0.055));
+    fore.userData.noStock = true;
+    grp.add(fore);
+    if (hasSleeve) {
+      var el = new THREE.Mesh(new THREE.SphereGeometry(0.052, 12, 10), MAT.sleeve);
+      el.position.copy(d.clone().multiplyScalar(0.055)); el.userData.noStock = true; grp.add(el);
+    }
+    grp.traverse(function (o) { o.userData.noStock = true; if (o.isMesh) { o.castShadow = false; o.receiveShadow = false; } });
+    return grp;
+  }
+
+  function buildM4() {
+    var g = new THREE.Group();
+    /* 上/下机匣 */
+    g.add(box(0.055, 0.052, 0.30, MAT.metal, 0, 0.020, -0.10));      // 上机匣
+    g.add(box(0.053, 0.040, 0.24, MAT.metalDark, 0, -0.026, -0.09)); // 下机匣
+    /* 顶部皮卡汀尼导轨 + 齿 */
+    g.add(box(0.049, 0.014, 0.335, MAT.metalDark, 0, 0.053, -0.105));
+    for (var i = 0; i < 11; i++) g.add(box(0.051, 0.007, 0.013, MAT.metalDark, 0, 0.064, -0.258 + i * 0.030));
+    /* 抛壳口 + 防尘盖 + 抛壳挺 */
+    g.add(box(0.013, 0.024, 0.062, MAT.steelDark, 0.030, 0.020, -0.055));
+    g.add(box(0.004, 0.026, 0.070, MAT.metal, 0.033, 0.018, -0.055));
+    g.add(box(0.008, 0.008, 0.014, MAT.metalDark, 0.026, 0.010, -0.020));
+    /* 辅助推机柄 / 拉机柄 */
+    g.add(box(0.020, 0.012, 0.016, MAT.metal, 0.032, 0.030, -0.062));
+    g.add(box(0.042, 0.011, 0.026, MAT.metal, 0, 0.040, 0.048));
+    /* 护木（M-LOK 槽 + 散热孔） */
+    g.add(box(0.064, 0.064, 0.30, MAT.poly, 0, 0.010, -0.325));
+    for (var k = 0; k < 6; k++) {
+      var zz = -0.44 + k * 0.048;
+      g.add(box(0.068, 0.010, 0.026, MAT.metalDark, 0, 0.044, zz));   // 上槽
+      g.add(box(0.068, 0.010, 0.026, MAT.metalDark, 0, -0.024, zz));  // 下槽
+      g.add(box(0.010, 0.028, 0.026, MAT.metalDark, 0.034, 0.010, zz)); // 侧槽
+    }
+    g.add(box(0.066, 0.012, 0.30, MAT.metalDark, 0, 0.044, -0.325));
+    /* 枪管 / 导气箍 / 消焰器 */
+    g.add(cyl(0.0105, 0.0105, 0.22, 12, MAT.metalDark, 0, 0.010, -0.55, 'z'));
+    g.add(box(0.030, 0.030, 0.035, MAT.metalDark, 0, 0.010, -0.50));
+    g.add(cyl(0.016, 0.013, 0.062, 10, MAT.steel, 0, 0.010, -0.665, 'z'));
+    for (var s = 0; s < 3; s++) g.add(box(0.006, 0.006, 0.030, MAT.steel, 0.011, 0.010 - 0.008 + s * 0.008, -0.672));
+    /* 折叠准星 */
+    g.add(box(0.008, 0.036, 0.009, MAT.metalDark, 0, 0.058, -0.470));
+    g.add(box(0.026, 0.008, 0.026, MAT.metalDark, 0, 0.041, -0.470));
+    /* 红点瞄具：开放框架 + 后窗镜片 + 中心红点 + 调节旋钮 */
+    g.add(box(0.050, 0.009, 0.092, MAT.metalDark, 0, 0.062, -0.150));
+    g.add(box(0.050, 0.009, 0.092, MAT.metalDark, 0, 0.102, -0.150));
+    g.add(box(0.008, 0.040, 0.092, MAT.metalDark, -0.021, 0.082, -0.150));
+    g.add(box(0.008, 0.040, 0.092, MAT.metalDark, 0.021, 0.082, -0.150));
+    g.add(box(0.034, 0.030, 0.002, MAT.lens, 0, 0.082, -0.104));
+    g.add(box(0.034, 0.030, 0.002, MAT.lens, 0, 0.082, -0.196));
+    g.add(box(0.005, 0.005, 0.002, MAT.dot, 0, 0.082, -0.106));
+    g.add(cyl(0.009, 0.009, 0.014, 10, MAT.metal, 0.028, 0.082, -0.150, 'x'));
+    g.add(cyl(0.009, 0.009, 0.014, 10, MAT.metal, 0, 0.112, -0.150, 'y'));
+    g.add(box(0.030, 0.012, 0.030, MAT.metal, 0, 0.056, -0.150));
+    /* 弹匣（斜插）*/
+    var magG = new THREE.Group(); g.add(magG); g.userData.magG = magG;
+    var mag = box(0.044, 0.145, 0.076, MAT.metalDark, 0, -0.096, -0.040);
+    mag.rotation.x = 0.13; magG.add(mag);
+    magG.add(box(0.046, 0.012, 0.080, MAT.metal, 0, -0.168, -0.052));
+    for (var mi = 0; mi < 3; mi++) magG.add(box(0.046, 0.004, 0.006, MAT.metal, 0, -0.055 - mi * 0.032, -0.010 - mi * 0.004));
+    /* 握把（带纹路）+ 扳机护圈 + 扳机 + 弹匣释放 */
+    var grip = box(0.044, 0.115, 0.052, MAT.poly, 0, -0.090, 0.042);
+    grip.rotation.x = -0.34; g.add(grip);
+    for (var gi = 0; gi < 4; gi++) g.add(box(0.046, 0.004, 0.030, MAT.metalDark, 0, -0.062 - gi * 0.020, 0.058 + gi * 0.007));
+    g.add(box(0.050, 0.008, 0.058, MAT.metalDark, 0, -0.042, 0.006));
+    g.add(box(0.008, 0.020, 0.008, MAT.metal, 0, -0.034, 0.012));
+    g.add(box(0.010, 0.014, 0.010, MAT.metalDark, 0.030, -0.030, -0.030));
+    /* 枪托：缓冲管 + 托身 + 托底板 + 背带环 */
+    g.add(cyl(0.0155, 0.0155, 0.135, 10, MAT.metalDark, 0, 0.006, 0.115, 'z'));
+    g.add(box(0.050, 0.086, 0.155, MAT.poly, 0, 0.002, 0.222));
+    g.add(box(0.052, 0.056, 0.022, MAT.poly, 0, 0.028, 0.305));
+    g.add(box(0.048, 0.020, 0.150, MAT.metalDark, 0, 0.046, 0.222));
+    g.add(box(0.006, 0.020, 0.006, MAT.metal, -0.026, -0.026, 0.300));
+    /* 快拆销 / 弹匣井倒角 */
+    g.add(cyl(0.0055, 0.0055, 0.062, 8, MAT.steel, 0, -0.018, -0.018, 'x'));
+    g.add(cyl(0.0055, 0.0055, 0.062, 8, MAT.steel, 0, -0.014, -0.120, 'x'));
+    g.userData.muzzle = new THREE.Vector3(0, 0.010, -0.700);
+    g.userData.adsSight = new THREE.Vector3(0, 0.082, -0.106);
+    /* 手臂：右手握把、左手护木 */
+    g.add(buildArm(new THREE.Vector3(0.006, -0.088, 0.046), new THREE.Vector3(0.36, -0.42, 0.83), true));
+    g.add(buildArm(new THREE.Vector3(-0.004, -0.028, -0.300), new THREE.Vector3(-0.30, -0.50, 0.81), true));
+    return g;
+  }
+
+  function buildAK() {
+    var g = new THREE.Group();
+    /* 机匣（冲压 + 铆钉）*/
+    g.add(box(0.058, 0.090, 0.28, MAT.metalDark, 0, 0, -0.10));
+    g.add(box(0.060, 0.010, 0.24, MAT.metal, 0, 0.030, -0.11));
+    for (var rv = 0; rv < 5; rv++) g.add(cyl(0.004, 0.004, 0.062, 8, MAT.metal, 0.001, -0.020 + rv * 0.014, -0.02 - rv * 0.03, 'x'));
+    /* 防尘盖（带加强筋）*/
+    g.add(box(0.052, 0.028, 0.245, MAT.metal, 0, 0.058, -0.10));
+    for (var dr = 0; dr < 3; dr++) g.add(box(0.054, 0.005, 0.010, MAT.metalDark, 0, 0.072, -0.18 + dr * 0.055));
+    /* 木质护木上下 + 导气管 */
+    g.add(box(0.060, 0.052, 0.215, MAT.wood, 0, -0.006, -0.330));
+    g.add(box(0.052, 0.032, 0.200, MAT.woodDark, 0, 0.042, -0.330));
+    g.add(cyl(0.0095, 0.0095, 0.235, 10, MAT.metal, 0, 0.048, -0.340, 'z'));
+    for (var hg = 0; hg < 4; hg++) g.add(box(0.062, 0.006, 0.028, MAT.woodDark, 0, -0.030, -0.40 + hg * 0.045));
+    /* 枪管 / 准星 / 防跳器 */
+    g.add(cyl(0.0115, 0.0115, 0.225, 12, MAT.metalDark, 0, -0.010, -0.552, 'z'));
+    g.add(box(0.010, 0.042, 0.010, MAT.metalDark, 0, 0.030, -0.545));
+    g.add(box(0.026, 0.010, 0.014, MAT.metalDark, 0, 0.013, -0.545));
+    g.add(cyl(0.016, 0.017, 0.052, 10, MAT.steel, 0, -0.010, -0.665, 'z'));
+    /* 表尺（缺口式）*/
+    g.add(box(0.030, 0.012, 0.024, MAT.metalDark, 0, 0.058, -0.198));
+    g.add(box(0.008, 0.014, 0.010, MAT.metalDark, -0.013, 0.066, -0.198));
+    g.add(box(0.008, 0.014, 0.010, MAT.metalDark, 0.013, 0.066, -0.198));
+    /* 弯弹匣 */
+    var magG = new THREE.Group(); g.add(magG); g.userData.magG = magG;
+    var m1 = box(0.044, 0.072, 0.074, MAT.metalDark, 0, -0.074, -0.048); m1.rotation.x = 0.20; magG.add(m1);
+    var m2 = box(0.044, 0.072, 0.074, MAT.metalDark, 0, -0.137, -0.014); m2.rotation.x = 0.50; magG.add(m2);
+    var m3 = box(0.044, 0.062, 0.074, MAT.metalDark, 0, -0.190, 0.032); m3.rotation.x = 0.82; magG.add(m3);
+    for (var mr = 0; mr < 3; mr++) magG.add(box(0.046, 0.004, 0.010, MAT.metal, 0, -0.050 - mr * 0.020, -0.070 + mr * 0.008));
+    /* 握把 + 扳机 + 快慢机 */
+    var grip = box(0.044, 0.115, 0.052, MAT.woodDark, 0, -0.092, 0.052); grip.rotation.x = -0.30; g.add(grip);
+    g.add(box(0.050, 0.008, 0.062, MAT.metal, 0, -0.044, 0.014));
+    g.add(box(0.007, 0.020, 0.007, MAT.metal, 0, -0.036, 0.020));
+    g.add(box(0.006, 0.010, 0.070, MAT.metal, 0.030, 0.026, -0.030));
+    /* 木质枪托 */
+    var stock = box(0.050, 0.078, 0.195, MAT.wood, 0, -0.004, 0.208); stock.rotation.x = 0.05; g.add(stock);
+    g.add(box(0.052, 0.098, 0.020, MAT.woodDark, 0, -0.008, 0.300));
+    g.add(box(0.014, 0.014, 0.060, MAT.metal, 0.034, 0.020, -0.020));
+    g.userData.muzzle = new THREE.Vector3(0, -0.010, -0.700);
+    g.userData.adsSight = new THREE.Vector3(0, 0.058, -0.198);
+    g.add(buildArm(new THREE.Vector3(0.006, -0.090, 0.056), new THREE.Vector3(0.36, -0.42, 0.83), true));
+    g.add(buildArm(new THREE.Vector3(-0.004, -0.022, -0.320), new THREE.Vector3(-0.30, -0.50, 0.81), true));
+    return g;
+  }
+
+  function buildLW3() {
+    var g = new THREE.Group();
+    /* 机匣 + 导轨 */
+    g.add(box(0.058, 0.088, 0.34, MAT.poly, 0, 0, -0.125));
+    g.add(box(0.048, 0.010, 0.30, MAT.metalDark, 0, 0.050, -0.125));
+    for (var tr = 0; tr < 9; tr++) g.add(box(0.050, 0.006, 0.012, MAT.metalDark, 0, 0.058, -0.26 + tr * 0.033));
+    /* 枪管（浮置）+ 制退器 */
+    g.add(cyl(0.013, 0.013, 0.52, 14, MAT.metalDark, 0, 0.006, -0.55, 'z'));
+    g.add(box(0.050, 0.052, 0.34, MAT.poly, 0, -0.002, -0.425));
+    for (var hv = 0; hv < 5; hv++) g.add(box(0.054, 0.012, 0.020, MAT.metalDark, 0, -0.020, -0.50 + hv * 0.055));
+    g.add(cyl(0.023, 0.020, 0.075, 12, MAT.steel, 0, 0.006, -0.835, 'z'));
+    for (var pr = 0; pr < 4; pr++) g.add(box(0.006, 0.006, 0.026, MAT.steel, -0.016 + pr * 0.010, 0.014, -0.862));
+    /* 瞄准镜：镜筒 + 物镜 + 目镜 + 环座 + 调节钮 */
+    g.add(cyl(0.030, 0.030, 0.27, 16, MAT.metalDark, 0, 0.090, -0.120, 'z'));
+    g.add(cyl(0.041, 0.033, 0.055, 16, MAT.metalDark, 0, 0.090, -0.268, 'z'));
+    g.add(cyl(0.034, 0.030, 0.050, 16, MAT.metalDark, 0, 0.090, 0.020, 'z'));
+    g.add(cyl(0.032, 0.032, 0.004, 16, MAT.lens, 0, 0.090, -0.292, 'z'));
+    g.add(cyl(0.028, 0.028, 0.004, 16, MAT.lens, 0, 0.090, 0.044, 'z'));
+    g.add(box(0.013, 0.052, 0.030, MAT.metal, 0, 0.045, -0.055));
+    g.add(box(0.013, 0.052, 0.030, MAT.metal, 0, 0.045, -0.205));
+    g.add(cyl(0.012, 0.012, 0.018, 10, MAT.metal, 0, 0.126, -0.120, 'y'));
+    g.add(cyl(0.010, 0.010, 0.016, 10, MAT.metal, 0.032, 0.090, -0.120, 'x'));
+    /* 枪栓 + 拉柄球 */
+    g.add(cyl(0.010, 0.010, 0.085, 10, MAT.steel, 0.030, 0.014, -0.030, 'x'));
+    g.add(new THREE.Mesh(new THREE.SphereGeometry(0.014, 12, 10), MAT.steel)).position.set(0.074, 0.014, -0.030);
+    /* 弹匣 */
+    var magG = new THREE.Group(); g.add(magG); g.userData.magG = magG;
+    magG.add(box(0.046, 0.105, 0.082, MAT.poly, 0, -0.088, -0.078));
+    magG.add(box(0.048, 0.010, 0.086, MAT.metalDark, 0, -0.142, -0.078));
+    /* 握把 + 扳机 */
+    var grip = box(0.044, 0.120, 0.052, MAT.poly, 0, -0.092, 0.046); grip.rotation.x = -0.30; g.add(grip);
+    g.add(box(0.050, 0.008, 0.064, MAT.metalDark, 0, -0.046, 0.006));
+    g.add(box(0.007, 0.022, 0.007, MAT.metal, 0, -0.036, 0.012));
+    /* 折叠枪托 + 贴腮板 */
+    g.add(box(0.028, 0.030, 0.215, MAT.metalDark, 0, 0.036, 0.168));
+    g.add(box(0.046, 0.092, 0.022, MAT.poly, 0, 0.004, 0.268));
+    g.add(box(0.040, 0.040, 0.090, MAT.poly, 0, 0.070, 0.180));
+    /* 两脚架 */
+    g.add(cyl(0.006, 0.006, 0.130, 8, MAT.metal, -0.032, -0.052, -0.580));
+    g.add(cyl(0.006, 0.006, 0.130, 8, MAT.metal, 0.032, -0.052, -0.580));
+    g.userData.muzzle = new THREE.Vector3(0, 0.006, -0.880);
+    g.userData.adsSight = new THREE.Vector3(0, 0.090, -0.292);
+    g.add(buildArm(new THREE.Vector3(0.006, -0.092, 0.050), new THREE.Vector3(0.36, -0.42, 0.83), true));
+    g.add(buildArm(new THREE.Vector3(-0.004, -0.020, -0.390), new THREE.Vector3(-0.30, -0.50, 0.81), true));
+    return g;
+  }
+
+  function buildPP19() {
+    var g = new THREE.Group();
+    /* 机匣 */
+    g.add(box(0.056, 0.084, 0.26, MAT.metalDark, 0, 0, -0.080));
+    g.add(box(0.048, 0.014, 0.245, MAT.metal, 0, 0.052, -0.090));
+    for (var ts = 0; ts < 8; ts++) g.add(box(0.050, 0.006, 0.012, MAT.metalDark, 0, 0.062, -0.195 + ts * 0.030));
+    /* 护木 + 散热槽 */
+    g.add(box(0.058, 0.058, 0.170, MAT.poly, 0, 0.004, -0.290));
+    for (var vs = 0; vs < 4; vs++) {
+      g.add(box(0.060, 0.008, 0.028, MAT.metalDark, 0, 0.026, -0.360 + vs * 0.042));
+      g.add(box(0.060, 0.008, 0.028, MAT.metalDark, 0, -0.020, -0.360 + vs * 0.042));
+    }
+    /* 枪管 + 消焰器 */
+    g.add(cyl(0.011, 0.011, 0.170, 12, MAT.metalDark, 0, 0.006, -0.420, 'z'));
+    g.add(cyl(0.017, 0.015, 0.050, 10, MAT.steel, 0, 0.006, -0.505, 'z'));
+    /* 准星 + 照门 */
+    g.add(box(0.008, 0.032, 0.010, MAT.metalDark, 0, 0.044, -0.468));
+    g.add(box(0.020, 0.010, 0.014, MAT.metalDark, 0, 0.040, -0.020));
+    g.add(box(0.006, 0.012, 0.008, MAT.metalDark, -0.008, 0.046, -0.020));
+    g.add(box(0.006, 0.012, 0.008, MAT.metalDark, 0.008, 0.046, -0.020));
+    /* 弹匣（大容量弯匣）*/
+    var magG = new THREE.Group(); g.add(magG); g.userData.magG = magG;
+    var p1 = box(0.045, 0.078, 0.072, MAT.poly, 0, -0.078, -0.028); p1.rotation.x = 0.10; magG.add(p1);
+    var p2 = box(0.045, 0.078, 0.072, MAT.poly, 0, -0.146, 0.016); p2.rotation.x = 0.42; magG.add(p2);
+    var p3 = box(0.045, 0.072, 0.072, MAT.poly, 0, -0.200, 0.068); p3.rotation.x = 0.78; magG.add(p3);
+    for (var pm = 0; pm < 3; pm++) magG.add(box(0.047, 0.004, 0.010, MAT.metalDark, 0, -0.050 - pm * 0.022, -0.050 + pm * 0.012));
+    /* 握把 + 扳机 + 快慢机 */
+    var grip = box(0.042, 0.108, 0.052, MAT.poly, 0, -0.088, 0.058); grip.rotation.x = -0.28; g.add(grip);
+    g.add(box(0.048, 0.008, 0.055, MAT.metalDark, 0, -0.044, 0.012));
+    g.add(box(0.007, 0.020, 0.007, MAT.metal, 0, -0.036, 0.018));
+    g.add(box(0.005, 0.014, 0.058, MAT.metal, 0.030, 0.022, -0.020));
+    /* 折叠枪托 */
+    g.add(cyl(0.011, 0.011, 0.150, 10, MAT.metal, 0, 0.020, 0.135, 'z'));
+    g.add(box(0.042, 0.072, 0.022, MAT.poly, 0, 0.006, 0.212));
+    g.add(box(0.044, 0.030, 0.070, MAT.metalDark, 0, 0.040, 0.160));
+    g.userData.muzzle = new THREE.Vector3(0, 0.006, -0.535);
+    g.userData.adsSight = new THREE.Vector3(0, 0.040, -0.020);
+    g.add(buildArm(new THREE.Vector3(0.006, -0.086, 0.062), new THREE.Vector3(0.36, -0.42, 0.83), true));
+    g.add(buildArm(new THREE.Vector3(-0.004, -0.020, -0.285), new THREE.Vector3(-0.30, -0.50, 0.81), true));
+    return g;
+  }
+  var BUILDERS = { m4: buildM4, ak: buildAK, lw3: buildLW3, pp19: buildPP19 };

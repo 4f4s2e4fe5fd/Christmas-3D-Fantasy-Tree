@@ -29,8 +29,12 @@
     font-family: var(--f-label);
     -webkit-user-select: none; user-select: none; overscroll-behavior: none; }
 
+  /* ============ 舞台：默认铺满；强制横屏时整页在舞台里转 90° ============ */
+  #stage { position: fixed; left: 0; top: 0; width: 100%; height: 100%; transform-origin: 0 0; overflow: hidden; background: var(--ink); }
+  #stage.rot { will-change: transform; }
+
   /* ============ 场景：雪夜天幕（作为标题卡的背景画面） ============ */
-  #scene { position: fixed; inset: 0;
+  #scene { position: absolute; inset: 0;
     background: radial-gradient(ellipse 120% 72% at 78% -8%, #16263c 0%, #0a121e 42%, #07090c 100%); overflow: hidden; }
   #scene .moon { position: absolute; top: 5%; right: 8%; width: 38px; height: 38px; border-radius: 50%; opacity: .92;
     background: radial-gradient(circle at 36% 32%, #f4f2ec, #d9d4c6 55%, #96938a);
@@ -48,7 +52,7 @@
   .ridge2 { position: absolute; left: -6%; right: -6%; bottom: 0; height: 25%;
     background: linear-gradient(180deg, #0d1722, #070a0d); opacity: .96;
     clip-path: polygon(0% 66%,8% 50%,18% 64%,28% 44%,38% 62%,48% 42%,58% 62%,68% 46%,78% 63%,88% 48%,100% 62%,100% 100%,0% 100%); }
-  #snow { position: fixed; inset: 0; pointer-events: none; overflow: hidden; z-index: 1; }
+  #snow { position: absolute; inset: 0; pointer-events: none; overflow: hidden; z-index: 1; }
   .fl { position: absolute; top: -8vh; border-radius: 50%; background: var(--bone); opacity: .7;
     filter: blur(.3px); animation: fall linear infinite; }
   @keyframes fall { 0% { transform: translate3d(0,-10vh,0) rotate(0); } 100% { transform: translate3d(var(--dx,20px),112vh,0) rotate(220deg); } }
@@ -58,7 +62,7 @@
                 linear-gradient(0deg, rgba(6, 8, 10, .86) 0%, rgba(6, 8, 10, .20) 46%, rgba(6, 8, 10, 0) 70%); }
 
   /* ============ 电影黑边（Saltline 式上下遮幅） ============ */
-  .m-bars { position: fixed; left: 0; right: 0; top: 0; bottom: 0; pointer-events: none; z-index: 30; }
+  .m-bars { position: absolute; left: 0; right: 0; top: 0; bottom: 0; pointer-events: none; z-index: 30; }
   .m-bars i { position: absolute; left: 0; right: 0; height: calc(var(--bar) + var(--sat)); background: #000; top: 0; }
   .m-bars i + i { top: auto; bottom: 0; height: calc(var(--bar) + var(--sab)); }
 
@@ -134,8 +138,25 @@
   .legend em { font-style: normal; color: var(--signal); letter-spacing: .26em; }
   @media (min-width: 1080px) and (min-height: 560px) { .legend { display: block; } .title-main { max-width: 820px; } }
 
-  #fade { position: fixed; inset: 0; background: var(--ink); opacity: 0; pointer-events: none; transition: opacity .35s; z-index: 50; }
+  #fade { position: absolute; inset: 0; background: var(--ink); opacity: 0; pointer-events: none; transition: opacity .35s; z-index: 50; }
   #fade.on { opacity: 1; }
+
+  /* ============ 强制横屏控制：⟳ 开关 / ⇄ 换方向 / 提示条（触屏设备显示） ============ */
+  #btnRot, #btnDir { position: absolute; top: calc(var(--sat) + 12px); z-index: 44; width: 42px; height: 42px; display: none;
+    align-items: center; justify-content: center; padding: 0; cursor: pointer; border-radius: 0; -webkit-appearance: none; appearance: none;
+    background: rgba(11, 13, 15, .78); border: 1px solid rgba(232, 228, 218, .42); color: var(--bone);
+    font: 600 21px/1 var(--f-label); }
+  #btnRot { right: max(12px, var(--sar)); }
+  #btnDir { right: calc(max(12px, var(--sar)) + 50px); }
+  #btnRot:active, #btnDir:active { background: rgba(232, 228, 218, .22); }
+  body.touch #btnRot { display: flex; }
+  body.touch.rotl #btnDir { display: flex; }
+  body.rotl #btnRot { border-color: var(--signal); color: var(--signal); }
+  #rotTip { position: absolute; left: 50%; bottom: calc(var(--sab) + 14px); transform: translateX(-50%); z-index: 45;
+    max-width: 92%; padding: 7px 12px; white-space: nowrap; pointer-events: none;
+    background: rgba(11, 13, 15, .88); border: 1px solid rgba(255, 179, 71, .6); color: var(--bone);
+    font: 600 12px/1.2 var(--f-label); letter-spacing: .08em; opacity: 0; transition: opacity .25s; }
+  #rotTip.show { opacity: 1; }
 
   /* 窄屏 / 竖屏手机微调 */
   @media (max-width: 760px) {
@@ -162,9 +183,41 @@
     .qbar { margin-top: 10px; }
     .m-note { margin-top: 8px; }
   }
+
+  /* ============ 强制横屏（整页 CSS 旋转 90°，窗口本身还是竖的，按旋转后的横幅排版） ============ */
+  body.rotl { --bar: 12px; --sat: 0px; --sab: 0px; }
+  body.rotl .legend { display: none; }
+  body.rotl .title-main { max-width: none; }
+  body.rotl #wrap { justify-content: flex-start; padding: 10px 20px 14px; }
+  body.rotl .m-word { font-size: clamp(40px, 9.4vh, 96px); margin: 6px 0 7px; }
+  body.rotl .e-desc { display: none; }
+  body.rotl #btnRot, body.rotl #btnDir { top: 10px; }
+  body.rotl #btnRot { right: 12px; }
+  body.rotl #btnDir { right: 62px; }
+  /* 旋转后提示条放到顶部中间，别压住底部的画质按钮 */
+  body.rotl #rotTip { top: 14px; bottom: auto; }
+  @media (max-width: 760px) {
+    body.rotl #wrap { padding: 16px 18px 12px; }
+    body.rotl .eyebrow { font-size: 11px; gap: 4px 10px; }
+    body.rotl .m-tag { font-size: 13px; padding: 3px 6px 2px; }
+    body.rotl .eb-steel { display: none; }
+    body.rotl .m-word { font-size: clamp(40px, 8.8vh, 64px); margin: 12px 0 7px; }
+    body.rotl .m-premise { font-size: 12.5px; padding-top: 7px; line-height: 1.35; max-width: none; }
+    body.rotl .entries { margin-top: 8px; gap: 5px; max-width: none; }
+    body.rotl .e-main { padding: 5px 12px 4px; }
+    body.rotl .e-head b { font-size: 18px; }
+    body.rotl .e-head em { font-size: 10.5px; }
+    body.rotl .e-idx { flex-basis: 38px; }
+    body.rotl .e-go { flex-basis: 56px; }
+    body.rotl .qbar { margin-top: 8px; max-width: none; }
+    body.rotl .seg { max-width: 260px; }
+    body.rotl .seg button { min-height: 32px; }
+    body.rotl .m-note { display: none; }
+  }
 </style>
 </head>
 <body>
+  <div id="stage">
   <div id="scene">
     <div class="moon"></div>
     <div id="stars"></div>
@@ -218,8 +271,8 @@
           <button class="entry" data-go="saltline.html" data-key="4">
             <span class="e-idx">04</span>
             <span class="e-main">
-              <span class="e-head"><b>SALTLINE · 盐线港口</b><em>横屏 · 合作版 · 中文</em></span>
-              <span class="e-desc">港口的安保网络已经失控：切断它的三条上行链路，甩开无人机与机械犬，然后上船</span>
+              <span class="e-head"><b>SALTLINE · 盐线港口</b><em>横屏 · 多人对战 · 中文</em></span>
+              <span class="e-desc">团队对战 / 自由混战：房主建房间、输房间码加入，最多 8 名干员；原合作突入仍在入口里</span>
             </span>
             <span class="e-go">进入</span>
           </button>
@@ -232,7 +285,7 @@
           </div>
         </div>
 
-        <p class="m-note">全部内容可离线运行 · 设置保存在本机浏览器 · 手机竖屏选模式，进入后自动横屏 · v5.8</p>
+        <p class="m-note">全部内容可离线运行 · 设置保存在本机浏览器 · 手机端主界面强制横屏，点右上角 ⟳ 可转回竖屏、⇄ 换方向 · v5.10</p>
       </div>
 
       <aside class="legend" aria-label="快捷键">
@@ -242,16 +295,95 @@
         <div>
           <span><kbd>Tab</kbd>切换画质</span><span><kbd>Enter</kbd>进入选中项</span>
         </div>
-        <div class="lg-touch"><em>触控</em><span>点模式条直接进入</span><span>屏幕为竖屏，游戏内自动横屏</span></div>
+        <div class="lg-touch"><em>触控</em><span>点模式条直接进入</span><span>主界面强制横屏，⟳ 可切回竖屏</span></div>
       </aside>
     </div>
   </div>
 
   <div id="fade"></div>
+  <button id="btnDir" type="button" aria-label="换个方向">⇄</button>
+  <button id="btnRot" type="button" aria-label="切换强制横屏">⟳</button>
+  <div id="rotTip">已强制横屏 · 点 ⟳ 转回竖屏 · ⇄ 换方向</div>
+  </div>
 
 <script>
 (function () {
-  try { if (window.AndroidHost) AndroidHost.setOrientation('portrait'); } catch (e) {}
+  var stage = document.getElementById('stage');
+  var IS_TOUCH = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0) ||
+    /Android|iPhone|iPad|iPod|Mobile|HarmonyOS/i.test(navigator.userAgent || '');
+  if (IS_TOUCH) document.body.classList.add('touch');
+
+  /* ================= 强制横屏（与追逐战 / 后室 / 盐线同款兜底） =================
+     ROT：系统锁了自动旋转、WebView 不跟着转时，把整页在 #stage 里转 90°，直接当横屏用。
+     APK 里先让原生把 Activity 锁成横屏；浏览器里直接整页旋转，点 ⟳ 切回竖屏，⇄ 换方向。 */
+  var ROT = false, ROTDIR = 1, rotManual = false;
+  function isPortrait() { return window.innerHeight > window.innerWidth; }
+  function applyStageSize() {
+    if (!stage) return;
+    var sw = Math.round(window.innerWidth), sh = Math.round(window.innerHeight);
+    if (ROT) {
+      stage.style.width = sh + 'px';
+      stage.style.height = sw + 'px';
+      stage.style.transform = ROTDIR > 0
+        ? 'translate(' + sw + 'px,0) rotate(90deg)'
+        : 'translate(0,' + sh + 'px) rotate(-90deg)';
+      stage.classList.add('rot');
+    } else {
+      stage.style.width = '100%';
+      stage.style.height = '100%';
+      stage.style.transform = 'none';
+      stage.classList.remove('rot');
+    }
+  }
+  var tipT = 0;
+  function showTip(txt, ms) {
+    var tip = document.getElementById('rotTip'); if (!tip) return;
+    if (txt) tip.textContent = txt;
+    tip.classList.add('show');
+    clearTimeout(tipT);
+    tipT = setTimeout(function () { tip.classList.remove('show'); }, ms || 3600);
+  }
+  function setRot(on, dir, silent) {
+    if (dir) ROTDIR = dir;
+    ROT = !!on;
+    applyStageSize();
+    document.body.classList.toggle('rotl', ROT);
+    var b = document.getElementById('btnRot');
+    if (b) b.textContent = ROT ? '⟲' : '⟳';
+    if (!silent) showTip(ROT ? '已强制横屏 · 点 ⟳ 转回竖屏 · ⇄ 换方向' : '已转回竖屏 · 点 ⟳ 再开强制横屏', 3600);
+  }
+  // 触屏 + 竖着 + 用户没手动关掉 → 自动强制横屏
+  function syncRotate() {
+    if (!IS_TOUCH) return;
+    if (!isPortrait()) {
+      if (ROT) setRot(false, 0, true);
+      rotManual = false;
+    } else if (!ROT && !rotManual) {
+      setRot(true, ROTDIR, true);
+      showTip('已强制横屏 · 点 ⟳ 转回竖屏 · ⇄ 换方向', 4200);
+    }
+  }
+  function onResize() { applyStageSize(); syncRotate(); }
+  var br = document.getElementById('btnRot');
+  if (br) br.addEventListener('click', function (e) {
+    e.preventDefault(); e.stopPropagation();
+    rotManual = ROT;          // 从横屏点 ⟳ → 用户主动回竖屏；从竖屏点 ⟳ → 重新强制横屏
+    setRot(!ROT, ROTDIR);
+  });
+  var bd = document.getElementById('btnDir');
+  if (bd) bd.addEventListener('click', function (e) {
+    e.preventDefault(); e.stopPropagation();
+    ROTDIR = -ROTDIR;
+    if (ROT) applyStageSize();
+    showTip(ROTDIR > 0 ? '方向：顺时针 90°' : '方向：逆时针 90°', 1800);
+  });
+  window.addEventListener('resize', onResize);
+  window.addEventListener('orientationchange', function () { setTimeout(onResize, 120); });
+
+  // APK 里先让系统原生锁横屏（之后窗口自己会转过来，就不需要 CSS 旋转）
+  var nativeAsked = false;
+  try { if (window.AndroidHost) { AndroidHost.setOrientation('landscape'); nativeAsked = true; } } catch (e) {}
+  if (nativeAsked) setTimeout(onResize, 480); else onResize();
 
   /* 星点 */
   var stars = document.getElementById('stars'), n = 52, html = '';

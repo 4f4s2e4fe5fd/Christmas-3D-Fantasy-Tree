@@ -1,0 +1,339 @@
+  /* 集装箱波纹板：竖条纹 + 锈迹 + 编号 */
+  function containerTex(base, dark, number) {
+    var o = cv2d(512, 512), x = o.x, w = 512, h = 512;
+    x.fillStyle = base; x.fillRect(0, 0, w, h);
+    for (var i = 0; i < w; i += 12) {
+      var g = x.createLinearGradient(i, 0, i + 12, 0);
+      g.addColorStop(0, 'rgba(0,0,0,0.34)');
+      g.addColorStop(0.35, 'rgba(255,255,255,0.16)');
+      g.addColorStop(0.55, 'rgba(255,255,255,0.05)');
+      g.addColorStop(1, 'rgba(0,0,0,0.38)');
+      x.fillStyle = g; x.fillRect(i, 0, 12, h);
+    }
+    // 锈斑 / 掉漆
+    for (var r = 0; r < 70; r++) {
+      var cy = Math.random() * h, cx = Math.random() * w;
+      var gr = x.createRadialGradient(cx, cy, 1, cx, cy, 10 + Math.random() * 52);
+      gr.addColorStop(0, 'rgba(122,56,24,0.38)');
+      gr.addColorStop(1, 'rgba(122,56,24,0)');
+      x.fillStyle = gr; x.beginPath(); x.arc(cx, cy, 60, 0, 6.284); x.fill();
+    }
+    for (var d = 0; d < 90; d++) {
+      x.fillStyle = 'rgba(30,26,22,' + (0.05 + Math.random() * 0.16) + ')';
+      x.fillRect(Math.random() * w, Math.random() * h, 4 + Math.random() * 26, 2 + Math.random() * 4);
+    }
+    noise(x, w, h, 12000, 0.10);
+    // 上下边框
+    x.fillStyle = dark; x.fillRect(0, 0, w, 20); x.fillRect(0, h - 24, w, 24);
+    x.fillStyle = 'rgba(255,255,255,0.06)'; x.fillRect(0, 20, w, 3);
+    // 编号
+    x.save();
+    x.translate(w * 0.5, h * 0.54);
+    x.fillStyle = 'rgba(238,236,228,0.55)';
+    x.font = 'bold 46px monospace'; x.textAlign = 'center';
+    x.fillText(number, 0, 0);
+    x.font = 'bold 15px monospace';
+    x.fillText('MAX GROSS 30,480 KG', 0, 34);
+    x.restore();
+    return tex(o.c, 1, 1);
+  }
+  /* 集装箱端门：四根锁杆 + 把手 + 铰链 */
+  function containerDoorTex(base, dark) {
+    var o = cv2d(256, 512), x = o.x, w = 256, h = 512;
+    x.fillStyle = base; x.fillRect(0, 0, w, h);
+    x.fillStyle = 'rgba(0,0,0,0.16)'; x.fillRect(0, 0, w, h);
+    noise(x, w, h, 6000, 0.1);
+    // 中缝
+    x.fillStyle = 'rgba(10,10,10,0.55)'; x.fillRect(w / 2 - 3, 0, 6, h);
+    // 锁杆
+    for (var i = 0; i < 4; i++) {
+      var cx = 26 + i * 62;
+      var g = x.createLinearGradient(cx - 7, 0, cx + 7, 0);
+      g.addColorStop(0, 'rgba(0,0,0,0.5)');
+      g.addColorStop(0.5, 'rgba(200,198,190,0.55)');
+      g.addColorStop(1, 'rgba(0,0,0,0.45)');
+      x.fillStyle = g; x.fillRect(cx - 7, 24, 14, h - 60);
+      // 锁扣
+      x.fillStyle = 'rgba(30,28,26,0.75)'; x.fillRect(cx - 12, 150, 24, 34);
+      x.fillRect(cx - 12, h - 210, 24, 30);
+    }
+    // 铰链
+    x.fillStyle = 'rgba(24,22,20,0.8)';
+    for (var hg = 0; hg < 4; hg++) { x.fillRect(0, 40 + hg * 120, 16, 26); x.fillRect(w - 16, 40 + hg * 120, 16, 26); }
+    // 边框
+    x.fillStyle = dark; x.fillRect(0, 0, w, 18); x.fillRect(0, h - 22, w, 22);
+    x.fillRect(0, 0, 8, h); x.fillRect(w - 8, 0, 8, h);
+    return tex(o.c, 1, 1);
+  }
+  /* 铁丝网（带透明） */
+  function fenceTex() {
+    var o = cv2d(128, 128), x = o.x, w = 128, h = 128;
+    x.clearRect(0, 0, w, h);
+    x.strokeStyle = 'rgba(150,150,148,0.85)'; x.lineWidth = 2;
+    for (var i = -h; i < w + h; i += 16) {
+      x.beginPath(); x.moveTo(i, 0); x.lineTo(i + h, h); x.stroke();
+      x.beginPath(); x.moveTo(i, h); x.lineTo(i + h, 0); x.stroke();
+    }
+    var t = new THREE.CanvasTexture(o.c);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  }
+  /* 木托盘 / 木板 */
+  function woodTex() {
+    var o = cv2d(256, 256), x = o.x, w = 256, h = 256;
+    x.fillStyle = '#9a7448'; x.fillRect(0, 0, w, h);
+    for (var i = 0; i < 8; i++) {
+      x.fillStyle = 'rgba(70,46,24,0.35)';
+      x.fillRect(0, i * 32, w, 3);
+      x.fillStyle = 'rgba(220,190,140,0.10)';
+      x.fillRect(0, i * 32 + 4, w, 2);
+    }
+    for (var k = 0; k < 160; k++) {
+      x.strokeStyle = 'rgba(80,55,30,' + (0.04 + Math.random() * 0.12) + ')';
+      x.beginPath();
+      var yy = Math.random() * h;
+      x.moveTo(0, yy); x.bezierCurveTo(w * 0.3, yy + 4, w * 0.6, yy - 4, w, yy + 2); x.stroke();
+    }
+    noise(x, w, h, 5000, 0.08);
+    return tex(o.c, 1, 1);
+  }
+
+  var TEX = {};
+  var MAP = { half: 13.5, spawns: [], colliders: [], containers: [] };
+
+  function addCollider(cx, cz, hw, hd, h) {
+    MAP.colliders.push({ x: cx, z: cz, hw: hw, hd: hd, h: h || 2.6 });
+  }
+
+  var CONT_W = 2.44, CONT_L = 6.06, CONT_H = 2.59;
+
+  function buildContainer(texIdx, x, z, ry, y) {
+    var set = TEX.cont[texIdx % TEX.cont.length];
+    var matSide = new THREE.MeshStandardMaterial({ map: set.side, roughness: 0.74, metalness: 0.26 });
+    var matDoor = new THREE.MeshStandardMaterial({ map: set.door, roughness: 0.76, metalness: 0.26 });
+    var matTop = new THREE.MeshStandardMaterial({ color: set.top, roughness: 0.82, metalness: 0.18 });
+    var mats = [matSide, matSide, matTop, matTop, matDoor, matDoor];
+    var m = new THREE.Mesh(new THREE.BoxGeometry(CONT_W, CONT_H, CONT_L), mats);
+    var py = (y === undefined ? CONT_H / 2 : y);
+    m.position.set(x, py, z);
+    m.rotation.y = ry;
+    m.castShadow = true; m.receiveShadow = true;
+    scene.add(m);
+    // 四角柱（角件）+ 上下边梁
+    var darkMat = new THREE.MeshStandardMaterial({ color: 0x2b2724, roughness: 0.7, metalness: 0.45 });
+    var cs = 0.16;
+    for (var sx = -1; sx <= 1; sx += 2) {
+      for (var sz = -1; sz <= 1; sz += 2) {
+        var post = new THREE.Mesh(new THREE.BoxGeometry(cs, CONT_H, cs), darkMat);
+        var lx = sx * (CONT_W / 2 - cs / 2 + 0.01), lz = sz * (CONT_L / 2 - cs / 2 + 0.01);
+        post.position.set(x + Math.cos(ry) * lx + Math.sin(ry) * lz, py, z - Math.sin(ry) * lx + Math.cos(ry) * lz);
+        post.castShadow = true; scene.add(post);
+      }
+    }
+    var railTop = new THREE.Mesh(new THREE.BoxGeometry(CONT_W + 0.04, 0.10, CONT_L + 0.04), darkMat);
+    railTop.position.set(x, py + CONT_H / 2 - 0.05, z); railTop.rotation.y = ry; scene.add(railTop);
+    var railBot = new THREE.Mesh(new THREE.BoxGeometry(CONT_W + 0.04, 0.12, CONT_L + 0.04), darkMat);
+    railBot.position.set(x, py - CONT_H / 2 + 0.06, z); railBot.rotation.y = ry; scene.add(railBot);
+    // 碰撞盒
+    var swap = Math.abs(Math.sin(ry)) > 0.5;
+    addCollider(x, z, swap ? CONT_L / 2 : CONT_W / 2, swap ? CONT_W / 2 : CONT_L / 2, py + CONT_H / 2);
+    MAP.containers.push(m);
+    return m;
+  }
+
+  function buildCrate(x, z, s, ry, h) {
+    var hh = h || s;
+    var m = new THREE.Mesh(new THREE.BoxGeometry(s, hh, s),
+      new THREE.MeshStandardMaterial({ map: TEX.wood, roughness: 0.86, metalness: 0.05 }));
+    m.position.set(x, hh / 2, z); m.rotation.y = ry || 0;
+    m.castShadow = true; m.receiveShadow = true;
+    scene.add(m);
+    var fr = new THREE.Mesh(new THREE.BoxGeometry(s * 1.02, 0.04, s * 1.02),
+      new THREE.MeshStandardMaterial({ color: 0x3b3833, roughness: 0.6, metalness: 0.6 }));
+    fr.position.set(x, hh - 0.02, z); fr.rotation.y = ry || 0; scene.add(fr);
+    addCollider(x, z, s / 2, s / 2, hh);
+  }
+  function buildPallet(x, z, ry, stack) {
+    var g = new THREE.Group();
+    var pm = new THREE.MeshStandardMaterial({ map: TEX.wood, roughness: 0.9, metalness: 0.04 });
+    for (var i = 0; i < 5; i++) {
+      var pl = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.04, 0.14), pm);
+      pl.position.set(0, 0.14, -0.44 + i * 0.22); pl.castShadow = true; g.add(pl);
+    }
+    for (var j = 0; j < 3; j++) {
+      var run = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.10, 1.2), pm);
+      run.position.set(-0.5 + j * 0.5, 0.05, 0); run.castShadow = true; g.add(run);
+    }
+    g.position.set(x, 0, z); g.rotation.y = ry || 0;
+    scene.add(g);
+    for (var s = 1; s <= (stack || 0); s++) {
+      var cp = g.clone(); cp.position.y = s * 0.17; scene.add(cp);
+    }
+    addCollider(x, z, 0.62, 0.62, 0.22 * ((stack || 0) + 1));
+  }
+  function buildBarrel(x, z, colr) {
+    var m = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.88, 16),
+      new THREE.MeshStandardMaterial({ color: colr, roughness: 0.62, metalness: 0.45 }));
+    m.position.set(x, 0.44, z); m.castShadow = true; m.receiveShadow = true; scene.add(m);
+    for (var i = 0; i < 2; i++) {
+      var ring = new THREE.Mesh(new THREE.TorusGeometry(0.285, 0.022, 6, 18),
+        new THREE.MeshStandardMaterial({ color: 0x22221f, roughness: 0.5, metalness: 0.7 }));
+      ring.rotation.x = Math.PI / 2; ring.position.set(x, 0.24 + i * 0.42, z); ring.castShadow = true; scene.add(ring);
+    }
+    var lid = new THREE.Mesh(new THREE.CylinderGeometry(0.29, 0.29, 0.04, 16),
+      new THREE.MeshStandardMaterial({ color: 0x2a2926, roughness: 0.6, metalness: 0.5 }));
+    lid.position.set(x, 0.885, z); scene.add(lid);
+    addCollider(x, z, 0.30, 0.30, 0.9);
+  }
+  function buildSandbagWall(x, z, ry, len) {
+    var g = new THREE.Group();
+    var bm = new THREE.MeshStandardMaterial({ color: 0x8d8467, roughness: 0.95, metalness: 0.02 });
+    var n = Math.max(2, Math.round(len / 0.62));
+    for (var r = 0; r < 3; r++) {
+      for (var i = 0; i < n; i++) {
+        var b = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.22, 0.34), bm);
+        b.position.set((i - (n - 1) / 2) * 0.60 + (r % 2 ? 0.15 : 0), 0.11 + r * 0.195, 0);
+        b.rotation.y = Math.random() * 0.12 - 0.06;
+        b.castShadow = true; b.receiveShadow = true; g.add(b);
+      }
+    }
+    g.position.set(x, 0, z); g.rotation.y = ry;
+    scene.add(g);
+    var swap = Math.abs(Math.sin(ry)) > 0.5;
+    addCollider(x, z, swap ? 0.2 : n * 0.32, swap ? n * 0.32 : 0.2, 0.66);
+  }
+  function buildFloodLight(x, z) {
+    var pole = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, 7.2, 10),
+      new THREE.MeshStandardMaterial({ color: 0x4b4a45, roughness: 0.6, metalness: 0.6 }));
+    pole.position.set(x, 3.6, z); pole.castShadow = true; scene.add(pole);
+    var arm = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.10, 0.10),
+      new THREE.MeshStandardMaterial({ color: 0x3a3934, roughness: 0.6, metalness: 0.6 }));
+    arm.position.set(x, 7.0, z); scene.add(arm);
+    for (var i = 0; i < 2; i++) {
+      var lamp = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.26, 0.5),
+        new THREE.MeshStandardMaterial({ color: 0x2b2b28, roughness: 0.5, metalness: 0.5,
+          emissive: 0xfff0cc, emissiveIntensity: 0.6 }));
+      lamp.position.set(x - 0.5 + i * 1.0, 6.92, z); scene.add(lamp);
+    }
+    addCollider(x, z, 0.14, 0.14, 7);
+  }
+
+  function buildMap() {
+    TEX.floor = floorTex();
+    TEX.wood = woodTex();
+    TEX.cont = [
+      { side: containerTex('#8d4a30', '#3a1e14', 'MSKU 402 118'), door: containerDoorTex('#8d4a30', '#3a1e14'), top: 0x6d3a26 },
+      { side: containerTex('#33586b', '#1b2f38', 'TGHU 771 204'), door: containerDoorTex('#33586b', '#1b2f38'), top: 0x273f4a },
+      { side: containerTex('#4c5c3c', '#26301e', 'CMAU 558 913'), door: containerDoorTex('#4c5c3c', '#26301e'), top: 0x384428 },
+      { side: containerTex('#8b7a52', '#4a4128', 'HLXU 210 447'), door: containerDoorTex('#8b7a52', '#4a4128'), top: 0x6a5f40 },
+      { side: containerTex('#8e8d86', '#43423d', 'DFSU 663 210'), door: containerDoorTex('#8e8d86', '#43423d'), top: 0x6b6a64 },
+      { side: containerTex('#6f4230', '#33190f', 'OOLU 887 552'), door: containerDoorTex('#6f4230', '#33190f'), top: 0x53301f }
+    ];
+    var H = MAP.half;
+
+    // 地坪（场内混凝土）
+    var ground = new THREE.Mesh(new THREE.PlaneGeometry(H * 2 + 4, H * 2 + 4),
+      new THREE.MeshStandardMaterial({ map: TEX.floor, roughness: 0.93, metalness: 0.03 }));
+    ground.rotation.x = -Math.PI / 2;
+    ground.receiveShadow = true;
+    scene.add(ground);
+    // 场外泥土
+    var dirt = new THREE.Mesh(new THREE.PlaneGeometry(180, 180),
+      new THREE.MeshStandardMaterial({ color: 0x6d6656, roughness: 1.0, metalness: 0 }));
+    dirt.rotation.x = -Math.PI / 2; dirt.position.y = -0.06; dirt.receiveShadow = true;
+    scene.add(dirt);
+
+    // 积水（半透明深色贴片）
+    for (var pd = 0; pd < 14; pd++) {
+      var pw = 1.2 + Math.random() * 2.4, ph = 0.8 + Math.random() * 1.6;
+      var pud = new THREE.Mesh(new THREE.PlaneGeometry(pw, ph),
+        new THREE.MeshStandardMaterial({ color: 0x2a2e30, roughness: 0.12, metalness: 0.55, transparent: true, opacity: 0.55 }));
+      pud.rotation.x = -Math.PI / 2;
+      pud.position.set(rnd(-H + 1, H - 1), 0.012, rnd(-H + 1, H - 1));
+      pud.rotation.z = Math.random() * 3.14;
+      scene.add(pud);
+    }
+
+    /* 周长：集装箱围成一圈（含缺口），对齐装卸货场 */
+    var per = [
+      [-8.8, -H + 1.35, 0, 0], [-2.6, -H + 1.35, 0, 1], [3.6, -H + 1.35, 0, 2], [9.8, -H + 1.35, 0, 4],
+      [-8.8, H - 1.35, 0, 3], [-2.6, H - 1.35, 0, 2], [3.6, H - 1.35, 0, 0], [9.8, H - 1.35, 0, 5],
+      [-H + 1.35, -8.6, Math.PI / 2, 1], [-H + 1.35, -2.2, Math.PI / 2, 0], [-H + 1.35, 4.2, Math.PI / 2, 3],
+      [H - 1.35, -8.6, Math.PI / 2, 2], [H - 1.35, 4.2, Math.PI / 2, 4]
+    ];
+    for (var i = 0; i < per.length; i++) {
+      var b = per[i];
+      buildContainer(b[3], b[0], b[1], b[2], CONT_H / 2);
+    }
+    // 双层堆叠（左侧与北侧各压一层）
+    buildContainer(2, -8.8, -H + 1.35, 0, CONT_H * 1.5 + 0.02);
+    buildContainer(5, -2.6, -H + 1.35, 0, CONT_H * 1.5 + 0.02);
+    buildContainer(4, -H + 1.35, -8.6, Math.PI / 2, CONT_H * 1.5 + 0.02);
+    buildContainer(1, 3.6, H - 1.35, 0, CONT_H * 1.5 + 0.02);
+
+    /* 场内四箱呈风车阵，中央十字通道 */
+    buildContainer(0, -3.55, -0.55, 0, CONT_H / 2);
+    buildContainer(3, 3.55, 0.55, 0, CONT_H / 2);
+    buildContainer(1, 0.15, -4.35, Math.PI / 2, CONT_H / 2);
+    buildContainer(2, -0.15, 4.35, Math.PI / 2, CONT_H / 2);
+    // 中央区两箱侧翼（偏斜，像参考图里斜放的两个）
+    buildContainer(5, -7.1, -6.6, 0.16, CONT_H / 2);
+    buildContainer(4, 7.0, 6.5, -0.14, CONT_H / 2);
+
+    /* 木箱 / 托盘 / 桶 / 沙袋 */
+    buildCrate(-2.0, -8.2, 1.1, 0.2); buildCrate(-0.9, -8.4, 0.9, -0.1, 0.8);
+    buildCrate(6.2, -8.0, 1.1, -0.3); buildCrate(7.3, -8.2, 0.9, 0.15, 0.7);
+    buildCrate(-6.6, 9.4, 1.2, 0.4); buildCrate(-7.6, 9.2, 0.9, -0.2, 0.75);
+    buildCrate(5.6, 9.6, 1.1, 0.1); buildCrate(-0.6, 7.4, 1.0, 0.8);
+    buildPallet(-6.2, -10.4, 0.2, 3); buildPallet(-5.0, -10.6, 1.1, 2);
+    buildPallet(6.4, 10.6, -0.4, 3); buildPallet(7.4, 10.2, 0.9, 1);
+    buildPallet(-9.0, 7.2, 0.6, 2); buildPallet(10.4, -6.6, 1.2, 2);
+    buildBarrel(-2.6, 7.2, 0x3d6b46); buildBarrel(-1.9, 7.7, 0x8a3f2a);
+    buildBarrel(2.6, 7.4, 0x3d6b46); buildBarrel(9.6, 2.6, 0x8a3f2a);
+    buildBarrel(-9.2, -1.4, 0x2f4a63); buildBarrel(-9.8, -0.6, 0x2f4a63);
+    buildSandbagWall(-4.0, 10.4, 0, 4.2); buildSandbagWall(4.0, 10.2, 0, 4.2);
+    buildSandbagWall(0.2, -10.2, 0, 4.6); buildSandbagWall(0.6, 2.1, Math.PI / 2, 2.4);
+
+    /* 场外：铁丝网 + 灯杆 + 远处工业剪影 */
+    var fenceMat = new THREE.MeshBasicMaterial({ map: fenceTex(), transparent: true, side: THREE.DoubleSide, depthWrite: false });
+    fenceMat.map.repeat.set(26, 3);
+    var fenceGeo = new THREE.PlaneGeometry(H * 2 + 8, 3.4);
+    var f1 = new THREE.Mesh(fenceGeo, fenceMat); f1.position.set(0, 1.7, -H - 2.6); scene.add(f1);
+    var f2 = new THREE.Mesh(fenceGeo, fenceMat); f2.position.set(0, 1.7, H + 2.6); f2.rotation.y = Math.PI; scene.add(f2);
+    var f3 = new THREE.Mesh(fenceGeo, fenceMat); f3.position.set(-H - 2.6, 1.7, 0); f3.rotation.y = Math.PI / 2; scene.add(f3);
+    var f4 = new THREE.Mesh(fenceGeo, fenceMat); f4.position.set(H + 2.6, 1.7, 0); f4.rotation.y = -Math.PI / 2; scene.add(f4);
+    for (var fp = 0; fp < 9; fp++) {
+      var px2 = -H - 2.6 + fp * ((H + 2.6) * 2 / 8);
+      var postM = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 3.5, 8),
+        new THREE.MeshStandardMaterial({ color: 0x6a6a64, roughness: 0.7, metalness: 0.5 }));
+      postM.position.set(px2, 1.75, -H - 2.6); scene.add(postM);
+    }
+    buildFloodLight(-H - 1.4, -H - 1.4); buildFloodLight(H + 1.4, -H - 1.4);
+    buildFloodLight(-H - 1.4, H + 1.4); buildFloodLight(H + 1.4, H + 1.4);
+
+    /* 出生点 / 复活点：中央十字 + 四角 */
+    MAP.spawns = [
+      [-1.2, -7.6], [1.4, 7.8], [-7.8, 0.6], [7.9, -0.4],
+      [-9.6, -9.2], [9.8, 9.2], [-9.8, 9.4], [9.6, -9.6],
+      [0.2, -10.6], [-0.4, 10.8], [-10.8, 2.4], [10.6, -2.6]
+    ];
+
+    // 天空穹顶
+    var skyGeo = new THREE.SphereGeometry(220, 28, 20);
+    var skyMat = new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      uniforms: { top: { value: new THREE.Color(0x8ea7ba) }, bot: { value: new THREE.Color(0xd9dbd6) } },
+      vertexShader: 'varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
+      fragmentShader: [
+        'uniform vec3 top; uniform vec3 bot; varying vec3 vP;',
+        'void main(){',
+        '  float h = clamp(vP.y / 220.0 * 0.5 + 0.5, 0.0, 1.0);',
+        '  vec3 c = mix(bot, top, pow(h, 1.3));',
+        '  gl_FragColor = vec4(c, 1.0);',
+        '}'
+      ].join('\n'),
+      depthWrite: false, fog: false
+    });
+    scene.add(new THREE.Mesh(skyGeo, skyMat));
+  }
