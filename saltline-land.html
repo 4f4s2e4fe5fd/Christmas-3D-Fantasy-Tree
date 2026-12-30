@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#05070a">
+<title>SALTLINE · 盐线港口</title>
+<style>
+  :root { --signal:#ffb347; --ink:#05070a; --line:rgba(232,228,218,.22); }
+  html, body { margin:0; height:100%; background:var(--ink); overflow:hidden;
+    font:500 13px/1.4 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+    color:#e8e4da; -webkit-text-size-adjust:100%; }
+  /* 舞台：横屏时整块转 90°，里面 iframe 的「窗口尺寸」就变成横向，游戏自己按横屏排版 */
+  #stage { position:fixed; left:0; top:0; transform-origin:0 0; overflow:hidden; background:#000; }
+  #game { display:block; border:0; width:100%; height:100%; background:#000; }
+  #hud { position:absolute; right:8px; top:8px; display:none; gap:6px; z-index:9; transition:opacity .3s; }
+  body.rotl #hud { display:flex; }
+  #hud.idle { opacity:.26; }
+  #hud button { width:34px; height:34px; padding:0; border:1px solid rgba(255,179,71,.55); background:rgba(11,13,15,.78);
+    color:var(--signal); font-size:15px; line-height:1; border-radius:0; cursor:pointer;
+    -webkit-tap-highlight-color:transparent; font-family:inherit; }
+  #hud button:active { transform:scale(.94); }
+  #tip { position:absolute; left:50%; bottom:10px; transform:translateX(-50%); max-width:88%;
+    padding:6px 10px; background:rgba(11,13,15,.88); border:1px solid var(--line); font-size:12px; letter-spacing:.3px;
+    white-space:nowrap; overflow:hidden; text-overflow:ellipsis; z-index:9; opacity:0; transition:opacity .35s; pointer-events:none; }
+  #tip.on { opacity:1; }
+</style>
+</head>
+<body>
+
+<div id="stage">
+  <iframe id="game" src="saltline.html" allowfullscreen
+          allow="fullscreen; autoplay; gamepad; gyroscope; accelerometer"></iframe>
+  <div id="hud">
+    <button id="btnNative" type="button" aria-label="浏览器真全屏横屏">⛶</button>
+    <button id="btnDir" type="button" aria-label="换个方向">⇄</button>
+    <button id="btnRot" type="button" aria-label="切换强制横屏">⟳</button>
+  </div>
+  <div id="tip" aria-live="polite"></div>
+</div>
+
+<script>
+/* ============================================================
+   SALTLINE 手机强制横屏外壳（不改动 saltline.html 本体）
+   ------------------------------------------------------------
+   · 做法：把 saltline.html 装进 iframe，竖屏时整块 #stage 转 90°，
+     iframe 自己的窗口尺寸就变成「宽 = 手机的高、高 = 手机的宽」，
+     游戏按横屏排版、触控坐标也由浏览器自动换算，不需要改游戏里
+     任何输入代码；
+   · ⟳ 转回竖屏 / 重新强制横屏；⇄ 换方向（顺 / 逆时针 90°）；
+     ⛶ 让浏览器走原生全屏 + screen.orientation.lock('landscape')，
+     成功就最干净，失败也不影响上面的旋转兜底；
+   · 手机真转成横屏（或 APK 原生已锁横屏）时自动退出旋转；
+   · APK 里如果有 AndroidHost 桥，顺便让原生也锁横屏。
+   ============================================================ */
+(function () {
+  var stage = document.getElementById('stage'), game = document.getElementById('game'),
+      hud = document.getElementById('hud'), tip = document.getElementById('tip');
+  var IS_TOUCH = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
+  var ROT = true, DIR = 1, tipTmr = 0, hudTmr = 0;
+
+  function showTip(s, ms) {
+    if (!tip) return;
+    tip.textContent = s; tip.classList.add('on');
+    clearTimeout(tipTmr);
+    tipTmr = setTimeout(function () { tip.classList.remove('on'); }, ms || 2600);
+  }
+  function wakeHud() {
+    if (!hud) return;
+    hud.classList.remove('idle');
+    clearTimeout(hudTmr);
+    hudTmr = setTimeout(function () { hud.classList.add('idle'); }, 5000);
+  }
+
+  function layout() {
+    var W = Math.max(2, Math.round(window.innerWidth));
+    var H = Math.max(2, Math.round(window.innerHeight));
+    var portrait = H > W;
+    var rot = portrait && ROT && IS_TOUCH;
+    document.body.classList.toggle('rotl', rot);
+    if (rot) {
+      // 舞台按「横屏逻辑尺寸」排版：宽 = 竖屏的高，高 = 竖屏的宽
+      stage.style.width = H + 'px';
+      stage.style.height = W + 'px';
+      stage.style.transform = DIR > 0
+        ? 'translate(' + W + 'px,0) rotate(90deg)'
+        : 'translate(0,' + H + 'px) rotate(-90deg)';
+    } else {
+      stage.style.width = W + 'px';
+      stage.style.height = H + 'px';
+      stage.style.transform = 'none';
+    }
+  }
+
+  document.getElementById('btnRot').addEventListener('click', function (e) {
+    e.preventDefault(); e.stopPropagation();
+    if (window.innerHeight <= window.innerWidth) { showTip('手机已经是横屏了 · 不用再转'); wakeHud(); return; }
+    ROT = !ROT; layout(); wakeHud();
+    showTip(ROT ? '已强制横屏 · 点 ⟳ 转回竖屏' : '已转回竖屏 · 点 ⟳ 重新强制横屏', 2200);
+  });
+  document.getElementById('btnDir').addEventListener('click', function (e) {
+    e.preventDefault(); e.stopPropagation();
+    DIR = -DIR; layout(); wakeHud();
+    showTip('已换方向 · ' + (DIR > 0 ? '顺时针 90°' : '逆时针 90°'), 1800);
+  });
+  document.getElementById('btnNative').addEventListener('click', function (e) {
+    e.preventDefault(); e.stopPropagation();
+    var el = document.documentElement;
+    var req = el.requestFullscreen || el.webkitRequestFullscreen;
+    function lock() {
+      try {
+        if (screen.orientation && screen.orientation.lock) {
+          screen.orientation.lock('landscape')
+            .then(function () { showTip('已锁横屏'); })
+            .catch(function () { showTip('浏览器不让锁横屏 · 已用整页旋转兜底'); });
+        } else { showTip('浏览器不支持锁横屏 · 已用整页旋转兜底'); }
+      } catch (err) { showTip('浏览器不让锁横屏 · 已用整页旋转兜底'); }
+    }
+    try {
+      if (req) { var p = req.call(el); if (p && p.then) p.then(lock).catch(lock); else lock(); }
+      else { lock(); }
+    } catch (err) { lock(); }
+    wakeHud();
+  });
+
+  window.addEventListener('resize', layout);
+  window.addEventListener('orientationchange', function () {
+    setTimeout(layout, 120); setTimeout(layout, 420);
+  });
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) layout(); });
+
+  layout();
+  wakeHud();
+
+  if (IS_TOUCH && window.innerHeight > window.innerWidth) {
+    showTip('已强制横屏 · 右上角 ⟳ 转回竖屏、⇄ 换方向', 3600);
+    // APK 里顺便让原生锁横屏（有桥才调，没有就忽略）
+    try {
+      if (window.AndroidHost && window.AndroidHost.setOrientation) window.AndroidHost.setOrientation('landscape');
+    } catch (err) {}
+  }
+})();
+</script>
+<!-- Cloudflare Web Analytics --><script type='module' src='https://static.cloudflareinsights.com/beacon.min.js' data-cf-beacon='{"token": "f7b82cfab620450bacf5d45fb4190e42"}'></script><!-- End Cloudflare Web Analytics -->
+</body>
+</html>
